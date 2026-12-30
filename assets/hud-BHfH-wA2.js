@@ -1,0 +1,22 @@
+import{F as e,L as f,O as l,P as r,b as i,h,j as o,t as s,u}from"./index-CPf_ealP.js";import{d,rr as c}from"./displays-BYIUrLEd.js";import{n,t}from"./blueprint-2J6Qlim0.js";function p(e,f){e._content!==f&&(e.innerHTML=f,e._content=f)}var m=class{constructor(i){this.game=i;let h=i.asGhost;this.hud=r(`hud`),this.hud.className=h?`as-ghost`:`as-visitor`,this.hud.innerHTML=`
+      <div id="slits" hidden></div><div id="effect"></div>
+      <div class="record"><i></i> REC <time id="counter">00:00:00</time><span class="battery"></span></div>
+      <div id="feed" hidden><span>监控　07</span></div>
+      <div class="status">
+        <div class="chapter">${f(h?`ghost`:`visitor`,33)}<strong>${h?`鬼怪`:`游客`}</strong><i></i><b id="zone"></b></div>
+        <div id="objective"></div>
+      </div>
+      <div class="play-keys">${e(`Tab`)} 地图 <span></span> ${e(`Esc`)} 菜单</div>
+      <div id="capture" hidden>点击画面锁定鼠标</div>
+      <div class="reticle"><div id="sweep"></div><i></i></div>
+      <div id="message" hidden></div><div id="prompt" hidden></div>
+      ${h?`<div id="tracking"><span></span><i></i></div>
+        <div class="abilities">${u.map((r,i)=>`
+          <div class="ability" id="trap-${r}">${e(i+1)}${f(r,21)}<b>${l[r].name}</b><small></small></div>`).join(``)}</div>
+        <div class="corner-hint"><div>${e(`空格`)}<span id="attack"></span></div><div>${e(`Q`)}<span id="warp"></span></div></div>`:`<div class="corner-hint"><div>${e(`F`)} 开关手电</div><div>${e(`按住右键`)} 聚光扫描</div></div>`}
+      <div id="route-board" hidden>
+        <div class="board-title">${f(`map`)} 槐荫公寓 · 七号楼 <i></i> 游览路线</div>
+        <canvas id="radar"></canvas>
+        <div class="board-note">三角标指示当前位置与朝向${h?`　·　赭色圆点为游客`:``}　·　松开 Tab 收起</div>
+      </div>
+      <div id="fadeout"></div>`,this.vec=new c,this.mapTime=-1}track(e){let{visitor:l,player:o,hidden:u}=this.game,d=this.vec.set(l.x,2.08,l.z).project(e),c=d.z>1,n=d.x,t=d.y;c&&(n=n<0?1.1:-1.1,t=0);let m=r(`tracking`),a=i(l,o),g=u&&a<4.5&&!this.game.cool&&!l.immune&&this.game.lineOfSight(this.game.returnPos,l),_=Math.abs(n)>.836||Math.abs(t)>.686||c;m.className=(_?`away `:``)+(a<4.1?`close`:``),m.style.left=h((n+1)*50,8.1,91.9)+`%`;let v=h((1-t)*50,17.2,73.4);this.game.noticeLeft&&Math.abs(n)<.42&&v>20&&v<35&&(v=19.7),m.style.top=v+`%`;let y=_?f(Math.abs(n)>.81?n<0?`back`:`arrow`:t<0?`down`:`up`,14):``;p(m.firstElementChild,`${y}${g?`出击时机`:s[l.state]} <b>${a.toFixed(1)} 米</b>`)}update(i){let s=this.game,c=s.asGhost,m=s.byId.get(s.hidden),a=s.canHide??s.closeTrap;p(r(`zone`),o(s.player));let g=``,_;if(c){this.track(i),_=m?`等待游客靠近，抓准时机跳出`:`利用藏身点和机关惊吓游客`,m?g=(s.cool?``:`${e(`空格`)} 跳出惊吓 <i></i> `)+`${e(`E`)} 安静离开`:a&&!s.strike&&(g=`${e(`E`)} ${s.canHide?`藏入`:`启动`}${l[a.kind].name}`),p(r(`attack`),s.cool>.05?`恢复中 ${s.cool.toFixed(1)} 秒`:m?`跳出`:`出击`),p(r(`warp`),s.warp>.05?`移形 ${s.warp.toFixed(1)} 秒`:`移形`),r(`slits`).hidden=!m,m&&(r(`slits`).className=m.kind);for(let e of u){let f=s.remote(e),l=r(`trap-`+e);l.className=`ability`+(f?f.active?` active`:f.cool?` cooling`:``:` absent`),p(l.lastElementChild,f?f.active?`生效中`:f.cool?Math.ceil(f.cool)+`秒`:``:`未布置`)}}else _=s.nearExit?`已抵达出口`:s.guidance?`沿粉笔箭头找到出口`:`找到出口，按 M 显示引导`,s.progress<9&&!s.hunter.inspections&&s.hunter.target?.rustled&&!s.ambush&&(_=`向异响处持续照射可阻止伏击`),s.nearExit?g=e(`E`)+` 开门离场`:s.scan?g=f(`eye`,18)+` 扫描`+l[s.scan.kind].name+`中`:s.lamp||(g=e(`F`)+` 打开手机手电`),r(`sweep`).style.setProperty(`--pct`,s.scanAmount*360+`deg`);p(r(`objective`),_),r(`prompt`).hidden=!g||!!s.ending,p(r(`prompt`),g),r(`message`).hidden=!s.noticeLeft||!!s.ending,r(`message`).className=s.noticeType,p(r(`message`),s.notice),p(r(`counter`),d(s.time)),r(`feed`).hidden=!s.ar,r(`feed`).style.opacity=String(h(s.ar,0,1)),r(`effect`).className=s.shock>.35?`impact`:``,r(`fadeout`).style.opacity=String(h((s.ending-.65)/.81,0,1)),r(`capture`).hidden=!!document.pointerLockElement||!!s.ending;let v=r(`route-board`);if(v.hidden=!s.heldKeys.has(`Tab`)||!!s.ending,!v.hidden&&(s.time-this.mapTime>.067||this.mapTime===-1)){this.mapTime=s.time;let e=r(`radar`);e.width!==1080&&(e.width=1080,e.height=762);let f=e.getContext(`2d`);f.clearRect(0,0,1080,762),t(f,n(1080,762,56),s.layout,s.route,{player:s.player,asGhost:c,guest:c?s.visitor:null})}else v.hidden&&(this.mapTime=-1)}};export{m as Hud};
