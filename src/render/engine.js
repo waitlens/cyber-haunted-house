@@ -4,6 +4,7 @@ import { grimeTexture } from './light.js'
 import { worldMaterials, post } from './materials.js'
 import { environment } from './environment.js'
 import { Characters } from './characters.js'
+import { Recordings } from './recordings.js'
 import { clamp } from '../level.js'
 
 export { loadModels }
@@ -20,7 +21,7 @@ export class Engine {
     this.camera = new T.PerspectiveCamera(71, 1, 0.032, 21)
     this.camera.rotation.order = 'YXZ'
     this.camera.layers.enable(1)
-    this.camera.layers.enable(2)
+    this.camera.layers.enable(3)
     this.mirrorCamera = new T.PerspectiveCamera(71, 1, 0.057, 18)
     this.mirrorCamera.rotation.order = 'YXZ'
     this.reflection = new T.WebGLRenderTarget(2, 2)
@@ -49,9 +50,11 @@ export class Engine {
       this.palettes.set(economy, mat)
     }
     this.mat = this.palettes.get(economy)
-    this.env = environment(game.layout, game.route, this.mat)
+    this.feeds = new Recordings(this.mat)
+    this.post.uniforms.surveillance.value = this.feeds.video.texture
+    this.env = environment(game.layout, game.route, this.mat, this.feeds)
     this.env.scene.add(this.camera)
-    this.characters = new Characters(this.env.scene, this.camera, this.mat, game.asGhost)
+    this.characters = new Characters(this.env.scene, this.camera, this.mat, game.asGhost, this.post.target.texture)
     this.sim = game
     this.frame = 0
     this.lastMirror = -1
@@ -64,6 +67,9 @@ export class Engine {
   clear() {
     this.characters?.dispose()
     this.env?.dispose()
+    this.feeds?.dispose()
+    this.post.uniforms.surveillance.value = null
+    this.feeds = null
     this.camera.removeFromParent()
     this.env = this.characters = this.sim = null
   }
@@ -104,31 +110,31 @@ export class Engine {
     const { sim: game, camera: cam, renderer: r, env, settings, mat, mirrorCamera: mc } = this
     const { player: p, time: t, visitor: v } = game
     const shake = settings.shake ? 1 : 0,
-      reduced = settings.reduceFlash
+      reduced = !!settings.reduceFlash
     const bob = Math.sin(game.stride) * game.speed * 0.0043
-    const impact = (game.shock * 0.057 + game.strike * 0.041) * shake
+    const impact = (game.shock * 0.016 + game.strike * 0.029) * shake
+    const crawl = game.ambush?.crawl ? Math.sin(Math.PI * game.ambush.elapsed / game.ambush.duration) : 0
     cam.position.set(p.x, p.y + bob * shake, p.z)
     cam.rotation.set(
-      p.pitch + impact * Math.sin(t * 71),
+      p.pitch + impact * Math.sin(t * 43) - 0.341 * crawl * shake * clamp(1 + p.pitch * 1.2, 0, 1),
       p.yaw + impact * Math.cos(t * 51),
       shake * bob * 0.411 + impact * Math.sin(t * 41)
     )
     const fast = settings.quality === 'low' || this.scaleDown
     env.cull(game, 17.3, fast, cam)
     env.update(game)
-    this.characters.update(game, cam, shake, fast)
     const u = mat.uniforms,
       postU = this.post.uniforms
     u.time.value = postU.time.value = t
     u.alarm.value = game.shock * 0.49
     u.ghostSight.value = game.asGhost ? 1 : 0
-    u.mains.value = !game.flicker
-      ? 1
-      : reduced
-        ? 0.78
-        : Math.sin(t * 15) + Math.sin(t * 7.31) > 0.32
-          ? 0.108
-          : 1.12
+    const hum = Math.sin(t * 6.07) + 0.33 * Math.sin(t * 21.34)
+    // Short, irregular ballast failures punctuate long periods of stable light.
+    const dropout = (t + 4.53) % 13.67
+    const badContact = dropout < 0.093 || (dropout > 0.18 && dropout < 0.295)
+    const age = 3.4 - game.flicker
+    const dark = game.flicker && ((age > 0.21 && age < 0.5) || (age > 1.48 && age < 1.73) || age > 2.787)
+    u.mains.value = reduced ? (game.flicker ? 0.831 : 1) : dark || badContact ? 0.319 : 0.977 + hum * 0.021
     if (game.asGhost) {
       u.beamOrigin.value.set(v.x, 1.31, v.z)
       u.beamDir.value.set(Math.sin(v.angle), -0.173, Math.cos(v.angle)).normalize()
@@ -139,13 +145,15 @@ export class Engine {
       u.beamPower.value = game.lamp ? (game.focus ? 2.38 : 1.53) : 0
     }
     u.focus.value = game.focus ? 1 : 0
-    postU.exposure.value = settings.brightness
+    u.exposure.value = postU.exposure.value = settings.brightness
     postU.fear.value = game.fear
     postU.jump.value = game.shock
     postU.interference.value = game.static
     postU.ar.value = clamp(game.ar, 0, 1)
     postU.reduced.value = reduced ? 1 : 0
+    this.characters.update(game, cam, shake, fast)
     r.info.reset()
+    if (this.feeds.update(r, game, env, this.characters, reduced, fast)) env.cull(game, 17.3, fast, cam)
     this.frame++
     const reflections = settings.quality !== 'low' && !this.scaleDown && p.pitch < 0.76
     u.reflections.value = reflections ? 1 : 0
@@ -170,5 +178,17 @@ export class Engine {
     r.setRenderTarget(this.post.target)
     r.render(env.scene, cam)
     this.post.draw(r)
+    // The phone samples the completed room image. Draw the real grip and
+    // handset once on a cleared depth plane, without copying the colour buffer.
+    if (this.characters.rig.visible) {
+      r.autoClear = false
+      r.clearDepth()
+      cam.layers.set(2)
+      r.render(this.characters.rig, cam)
+      cam.layers.set(0)
+      cam.layers.enable(1)
+      cam.layers.enable(3)
+      r.autoClear = true
+    }
   }
 }

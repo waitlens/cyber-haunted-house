@@ -1,47 +1,49 @@
 import * as T from 'three'
 import {
-  ahead,
-  dir,
-  gates,
-  pillars,
-  tiles,
-  walls,
-  propTypes,
-  zone,
-  zones,
-  QUARTER,
-  distance,
-  facing,
-  diffAngle,
-  clamp,
+  ahead, dir, gates, pillars, tiles, walls, zone, zones, QUARTER, distance, facing, diffAngle, clamp,
 } from '../level.js'
-import { dust, halo } from './atmosphere.js'
+import { dust, haze } from './atmosphere.js'
 import { model } from './models.js'
 import { sightTest } from './visibility.js'
-import { bakeLights, rng } from './light.js'
-import { heading, placard, wallNumber, stain, directionMark, floorArrow, tvSignal, eyes } from './displays.js'
+import { bakeLights } from './light.js'
+import { heading, placard, painted, apartmentNumber, bulletin, floorArrow, eyes } from './displays.js'
 
-const cyan = [0.046, 0.675, 1],
-  red = [1, 0.028, 0.091],
-  violet = [0.555, 0.099, 0.94],
-  warm = [1, 0.379, 0.116]
+const tube = [0.884, 0.946, 0.723]
+const daylight = [0.695, 0.806, 0.706]
+const flame = [1, 0.539, 0.207]
+const bulb = [0.968, 0.843, 0.556]
 
-export function environment(layout, route, mat) {
-  const scene = new T.Scene(),
-    lightSources = [],
-    objects = new Map()
-  scene.background = new T.Color(0.038, 0.092, 0.126)
-  const signs = [],
-    draws = [],
-    maps = new Set(),
-    disposables = new Set(),
-    rnd = rng(77)
-  const fans = [],
-    screens = [],
-    puppets = [],
-    lanterns = []
-  function light(p, y, tint, reach, power) {
-    lightSources.push({ x: p.x, y, z: p.z, tint, reach, power })
+// Coordinates are wall centres on the original 4 m grid. Keep scenery on the
+// perimeter so custom routes don't inherit additional navigation obstacles.
+const rooms = {
+  '-2 12': 407, '2 20': 408,
+  '4 -2': 405, '-2 4': 406, '8 6': 403,
+  '10 8': 402, '18 12': 401,
+  '20 14': 304, '14 20': 305,
+  '34 20': 206, '26 20': 207,
+  '28 6': 102, '34 4': 101,
+}
+const windows = new Set([
+  '2 16', '-2 0', '4 6', '2 8', '18 8', '16 2',
+  '20 22', '28 22', '32 22', '34 16', '30 12', '28 -2', '34 8',
+])
+const boards = { '-2 20': 0, '6 0': 2, '14 12': 3, '24 14': 4, '28 14': 1, '34 0': 5 }
+const monitors = new Set(['8 2', '12 2', '18 4', '12 10', '30 8'])
+const fans = new Set(['2 12', '-2 8', '22 20', '34 12', '26 4'])
+const tubes = new Set(['-2 12', '0 -2', '8 6', '14 12', '28 14', '34 4'])
+const litTiles = new Set(['0 16', '0 8', '4 4', '12 4', '16 8', '16 12', '32 16', '32 8', '32 0'])
+
+export function environment(layout, route, mat, feeds) {
+  const scene = new T.Scene(), lightSources = [], objects = new Map()
+  scene.background = new T.Color(0.089, 0.103, 0.078)
+  const draws = [], maps = new Set(), disposables = new Set()
+  const blades = [], puppets = [], lanterns = []
+  const wisps = []
+  function diffuse(p, y, color, opacity, radius, plume = false) {
+    wisps.push({ x: p.x, y, z: p.z, color, opacity, radius, plume })
+  }
+  function light(p, y, tint, reach, power, windowAngle) {
+    lightSources.push({ x: p.x, y, z: p.z, tint, reach, power, windowAngle })
   }
   function place(name, p, y = 0, angle = 0, material = mat.wall) {
     const obj = model(name, material)
@@ -56,253 +58,153 @@ export function environment(layout, route, mat) {
     draws.push({ obj, near, far, left: min.x, right: max.x, top: min.z, bottom: max.z })
     return obj
   }
-  function decal(parent, map, ...args) {
-    const obj = placard(parent, map, ...args)
+  function paint(parent, map, ...args) {
     maps.add(map)
+    const obj = painted(parent, map, mat.uniforms, ...args)
     disposables.add(obj.material)
-    return obj
   }
+
   const cloud = dust(mat.uniforms)
-  const redTube = halo(mat.uniforms, true),
-    overhead = halo(mat.uniforms)
   scene.add(cloud)
-  for (const obj of [cloud, redTube, overhead]) {
-    disposables.add(obj.geometry)
-    disposables.add(obj.material)
-  }
-  const stains = [stain(3), stain(23)]
-  const mainLamps = [
-    [0, 4],
-    [0, 2],
-    [1, 1],
-    [3, 1],
-    [4, 3],
-    [5, 4],
-    [7, 5],
-    [8, 3],
-    [8, 1],
-  ]
+  disposables.add(cloud.geometry)
+  disposables.add(cloud.material)
   for (const p of tiles) {
-    const { i, j } = p,
-      a = (i >= 1 && i <= 3) || (i > 4 && i < 8) ? QUARTER : 0
-    const floor = place('floor', p, 0, a, mat.floor)
+    const across = (p.i >= 1 && p.i <= 3) || (p.i > 4 && p.i < 8)
+    const a = across ? QUARTER : 0
+    const floor = place('floor', p, 0, a + ((p.i + p.j * 2) % 3) * QUARTER)
     floor.layers.set(1)
     place('ceiling', p, 0, a)
-    const occupied = (j === 1 && i <= 2) || (j === 4 && i >= 4 && i <= 6)
-    if (!occupied && (i + j * 3) % 4 !== 0) {
-      const wires = place('cables', p, 3.469, a)
-      if (gates.some(g => distance(g, p) < 2.3)) wires.scale.y = 0.57
+    if (litTiles.has(p.x + ' ' + p.z)) {
+      place('lamp', p, 3.529, a)
+      light(p, 3.04, tube, 4.627, 1.076)
+      for (let i = -2; i <= 2; i++) diffuse(ahead(p, a + QUARTER, i * 0.275), 3.045, tube, 0.046, 1.23)
     }
-    if (mainLamps.some(([col, row]) => col === i && row === j)) {
-      place('lamp', p, 3.529, a).add(overhead.clone())
-      light(p, 3.02, zone(p) === '回魂堂' ? warm : cyan, 4.57, 0.985)
-    }
-    if (rnd() < 0.57 || p.x === 0) {
-      const decalObj = decal(
-        floor,
-        stains[(i + j) % 2],
-        1.54,
-        1.93,
-        (rnd() - 0.5) * 1.82,
-        0.012,
-        (rnd() - 0.5) * 1.21
-      )
-      decalObj.rotation.set(-QUARTER, 0, rnd() * 6.28)
-      decalObj.material.opacity = 0.75
-      decalObj.layers.set(1)
+    if ((p.i + p.j * 3) % 4 !== 1 && zone(p) !== '回魂堂') {
+      const wires = place('cables', ahead(p, a, -1.185), 3.529, a)
+      if (gates.some(g => distance(g, wires.position) < 1.15)) wires.scale.y = 0.61
     }
   }
   for (const p of pillars) place('corner', p)
-  const arrows = [
-    { x: 0, z: -2, dir: 1 },
-    { x: 6, z: 0, dir: 1 },
-    { x: 18, z: 4, dir: 1 },
-    { x: 16, z: 22, dir: 0 },
-    { x: 34, z: 16, dir: 0 },
-    { x: 28, z: -2, dir: 1 },
-  ]
-  const numerals = zones.map((title, i) => wallNumber('0' + (i + 1), title))
-  const onWalls = [directionMark(false), directionMark(true)]
-  const billboards = [
-    [-2, 12],
-    [-2, 4],
-    [14, 12],
-    [18, 8],
-    [22, 20],
-    [30, 12],
-    [34, 0],
-    [8, 6],
-  ]
-  const monitors = [
-    [16, 2],
-    [18, 4],
-    [12, 10],
-    [18, 12],
-  ]
-  const ventilators = [
-    [34, 16],
-    [32, 22],
-    [28, 14],
-    [26, 4],
-  ]
-  const broadcast = tvSignal()
-  for (const [i, p] of walls.entries()) {
-    const wall = place('wall', p, 0, dir(p))
-    const way = arrows.find(q => distance(p, q) < 0.2)
-    const sign = billboards.some(([x, z]) => p.x === x && p.z === z)
-    const screen = monitors.some(([x, z]) => p.x === x && p.z === z)
-    const fan = ventilators.some(([x, z]) => p.x === x && p.z === z)
-    if (screen) {
-      const monitor = place('monitor', ahead(p, dir(p), 0.127), 1.054, dir(p), mat.prop)
-      const signal = decal(monitor, broadcast.map, 1.593, 1.084, -0.113, 0.781, 0.163)
-      screens.push({ monitor, signal })
-      light(ahead(p, dir(p), 0.537), 1.744, violet, 3.676, 0.778)
+  for (const p of walls) {
+    const a = dir(p), id = p.x + ' ' + p.z
+    place('wall', p, 0, a)
+    const edge = ahead(p, a, 0.129)
+    if (windows.has(id)) {
+      place('window', edge, 1.987, a)
+      light(ahead(p, a, 0.356), 2.042, daylight, 3.83, 0.557, a)
+      diffuse(ahead(p, a, 0.33), 1.984, daylight, 0.087, 3.74)
+    } else if (rooms[id]) {
+      const door = place('apartment', edge, 0, a)
+      paint(door, apartmentNumber(rooms[id]), 0.312, 0.117, 0, 2.041, 0.115)
+    } else if (Object.hasOwn(boards, id)) {
+      const notice = place('notice', edge, 1.79, a)
+      paint(notice, bulletin(boards[id]), 1.751, 1.006, 0, 0, 0.066)
+    } else if (monitors.has(id)) {
+      const monitor = place('monitor', edge, 1.862, a, mat.prop)
+      feeds.add(monitor, 'monitor')
+      light(ahead(p, a, 0.746), 2.47, daylight, 2.307, 0.287)
+    } else if (fans.has(id)) {
+      const machine = place('exhaust', edge, 1.893, a, mat.prop)
+      blades.push(machine.joints.rotor)
+    } else if (id === '-2 16' || id === '0 -2' || id === '26 0') {
+      const pos = ahead(edge, a + QUARTER, id === '-2 16' ? -1.132 : -0.851)
+      place('sign', pos, 1.785, a)
     }
-    if (fan) {
-      const machine = place('exhaust', ahead(p, dir(p), 0.129), 0.68, dir(p), mat.prop)
-      fans.push(machine.joints.rotor)
-      light(ahead(p, dir(p), 0.673), 1.81, red, 3.14, 1.286)
-    }
-    if (way) {
-      const high = screen || p.x === 0 || fan
-      decal(
-        wall,
-        onWalls[way.dir],
-        fan ? 1.7 : high ? 2.049 : 2.47,
-        fan ? 0.359 : high ? 0.478 : 0.582,
-        0,
-        fan ? 3.147 : high ? 2.89 : 2.129,
-        0.116
-      )
-      light(ahead(p, dir(p), 0.362), 2.1, cyan, 3.55, 1.358)
-    } else if (sign) {
-      const n = ahead(p, dir(p), 0.198)
-      place('sign', n, 1.678, dir(p))
-      light(ahead(n, dir(p), 0.382), 1.65, red, 3.983, 1.364)
-    } else if (!screen && !fan && (i % 3 !== 1 || (p.z === 16 && p.x < 4))) {
-      const s = p.turn % 2 === 0 ? -1 : 1
-      const n = ahead(ahead(p, dir(p), 0.127), dir(p) + QUARTER, s * 1.656)
-      place('tube', n, 1.827, dir(p)).add(redTube.clone())
-      light(ahead(n, dir(p), 0.32), 1.73, red, 3.09, 0.95)
-    }
-    if (!sign && !way && !screen && !fan && (i % 3 === 2 || i < 10)) {
-      const cloth = decal(wall, numerals[zones.indexOf(zone(p))], 0.954, 0.954, -0.844, 1.881, 0.11)
-      cloth.material.opacity = 0.55
-    }
-    if (rnd() < 0.42) {
-      const mark = decal(wall, stains[i % 2], 1.14, 1.52, 0.708, 1.66, 0.121)
-      mark.material.opacity = 0.68
+    if (tubes.has(id)) {
+      place('tube', edge, 2.925, a)
+      light(ahead(p, a, 0.42), 2.757, bulb, 3.476, 0.79)
+      diffuse(ahead(p, a, 0.269), 2.908, bulb, 0.102, 1.75)
     }
   }
-  // Suspended scenery stays above the navigable floor and the editable prop footprints.
+
+  // The dolls' glazed heads follow any visitor who walks under them.
   for (const [x, z, angle] of [
-    [-1.15, 4.11, 0.49],
-    [1.224, 3.39, -0.32],
-    [-1.419, 0.54, 0.49],
-    [3.16, 1.25, -0.43],
-    [7.83, 5.27, -1.84],
+    [-1.15, 4.11, 0.49], [1.224, 3.39, -0.32], [-1.419, 0.54, 0.49],
+    [3.16, 1.25, -0.43], [7.83, 5.27, -1.84],
   ]) {
-    const obj = place('puppet', { x, z }, 2.324, angle, mat.prop)
-    puppets.push(obj)
-    light(obj.position, 2.89, violet, 2.63, 0.537)
+    puppets.push(place('puppet', { x, z }, 2.116, angle, mat.prop))
   }
   for (const [x, z, a] of [
-    [16, 15.672, 0],
-    [22.43, 16, QUARTER],
-  ]) {
-    place('prayers', { x, z }, 2.423, a, mat.prop)
-  }
+    [0, 12.99, 0], [16, 15.672, 0], [22.43, 16, QUARTER], [28, 16, QUARTER],
+  ]) place('prayers', { x, z }, 2.423, a, mat.prop)
   for (const [x, z, a] of [
-    [14.882, 17, 0],
-    [17.336, 17, 0],
-    [17.553, 20.637, 0],
-    [14.635, 20.783, 0.24],
-    [20.315, 15.06, QUARTER],
-    [20.37, 17.682, QUARTER],
-    [24.956, 14.846, QUARTER],
-    [24.964, 17.184, QUARTER],
+    [14.882, 17, 0], [17.336, 17, 0], [17.553, 20.637, 0], [14.635, 20.783, 0.24],
+    [20.315, 15.06, QUARTER], [20.37, 17.682, QUARTER], [24.956, 14.846, QUARTER],
+    [24.964, 17.184, QUARTER], [29.045, 15.146, 0], [30.959, 15.146, 0],
   ]) {
-    const obj = place('lantern', { x, z }, 2.461, a, mat.prop)
+    const obj = place('lantern', { x, z }, 2.435, a, mat.prop)
     lanterns.push({ obj, a })
-    light(obj.position, 2.684, warm, 3.746, 0.824)
+    light(obj.position, 2.821, bulb, 3.73, 0.529)
+    diffuse(obj.position, 2.69, bulb, 0.062, 1.536)
   }
   const passage = place('passage', { x: 32, z: -1.939 }, -0.06, 0, mat.prop)
   const shutters = gates.map((gate, i) => {
     const frame = place('doorframe', gate, 0, dir(gate))
     const door = place('door', gate, 0, dir(gate), mat.prop)
-    const map = heading(gate.title, gate.end === 'start')
-    decal(frame, map, 1.52, 0.381, 0, 3.104, 0.382, 0, false)
-    if (!gate.end) decal(frame, heading('返 回', true), 1.52, 0.381, 0, 3.104, -0.382, Math.PI, false)
-    light(gate, 2.67, i === 3 ? warm : cyan, 4.957, 1.261)
-    for (const s of [-1, 1]) {
-      light(ahead(gate, dir(gate) + QUARTER, s * 1.18), 1.48, cyan, 1.991, 0.665)
-    }
+    paint(frame, heading(gate.title, gate.end === 'exit'), 1.381, 0.285, 0, 3.123, 0.301)
+    if (!gate.end) paint(frame, heading(zones[i - 1].split('').join(' '), true), 1.381, 0.285, 0, 3.123, -0.301, Math.PI)
+    light(gate, 2.54, i === 3 || i === 4 ? bulb : tube, 3.935, i === 6 ? 1.26 : 0.461)
     return door
   })
   for (const item of layout.props) {
-    const p = place(item.kind, item, 0, dir(item), mat.prop)
-    const y = propTypes[item.kind].aim
-    if (item.kind === 'tv') {
-      const screen = tvSignal()
-      decal(p, screen.map, 0.737, 0.603, -0.082, 1.239, 0.458)
-      signs.push({ item, screen })
+    const a = dir(item)
+    const obj = place(item.kind, item, 0, a, item.kind === 'strobe' ? mat.wall : mat.prop)
+    if (['tv', 'projector'].includes(item.kind)) feeds.add(obj, item.kind, item)
+    if (item.kind === 'tv') light(ahead(item, a, 0.582), 1.239, daylight, 2.32, 0.39)
+    if (item.kind === 'strobe') {
+      light(ahead(item, a, 0.284), 0.957, tube, 2.74, 0.713)
+      for (const y of [0.466, 0.799, 1.113]) diffuse(ahead(item, a, 0.169), y, tube, 0.077, 0.987)
     }
-    const color = {
-      locker: red,
-      tv: cyan,
-      vent: red,
-      strobe: red,
-      scanner: violet,
-      projector: cyan,
-      altar: red,
-      cart: cyan,
-      doll: violet,
-    }[item.kind]
-    const intensity =
-      { projector: 1.22, altar: 1.464, strobe: 0.89, tv: 0.778, scanner: 1.031, doll: 0.401 }[item.kind] ?? 0.469
-    light(ahead(item, dir(item), 0.682), y, color, 2.974, intensity)
-    objects.set(item.id, p)
+    if (item.kind === 'altar') {
+      light(ahead(item, a, 0.442), 1.267, flame, 2.797, 0.976)
+      for (const s of [-1, 0, 1]) {
+        const sticks = ahead(ahead(item, a, 0.217 - 0.018 * s), a + QUARTER, 0.053 * s)
+        diffuse(sticks, 1.488 - Math.abs(s) * 0.039, [0.941, 0.904, 0.781], 0.106, 0.054, true)
+        if (s) diffuse(ahead(ahead(item, a, 0.17), a + QUARTER, s * 0.681), 1.27 - s * 0.045, flame, 0.231, 0.651)
+      }
+    }
+    objects.set(item.id, obj)
   }
   const lightMap = bakeLights(lightSources, layout.props)
+  const mist = haze(mat.uniforms, wisps)
+  scene.add(mist)
+  disposables.add(mist.geometry)
+  disposables.add(mist.material)
   mat.uniforms.lightField.value = lightMap
   maps.add(lightMap)
 
-  // In-world chevrons ride just above the metal deck. The actual route comes from the same solver as the editor.
-  const marks = [],
-    arrow = floorArrow()
-  for (let d = 0.81; d < route.length; d += 1.78) {
-    const point = route.at(d),
-      next = route.at(d + 0.4)
-    const obj = decal(scene, arrow, 0.431, 0.442, point.x, 0.023, point.z)
+  const marks = [], arrow = floorArrow()
+  maps.add(arrow)
+  for (let d = 1.653; d < route.length; d += 2.142) {
+    const point = route.at(d), next = route.at(d + 0.4)
+    const obj = placard(scene, arrow, 0.413, 0.653, point.x, 0.008, point.z)
+    disposables.add(obj.material)
     obj.rotation.order = 'YXZ'
     obj.rotation.x = -QUARTER
     obj.rotation.y = Math.atan2(point.x - next.x, point.z - next.z)
-    obj.layers.set(1)
-    obj.material.blending = T.AdditiveBlending
+    obj.layers.set(3)
     marks.push({ d, point, obj })
   }
-  // A single pair of eyes moves with the current hiding spot, behind the actual articulated slats.
-  const glint = decal(scene, eyes(), 0.37, 0.095, 0, 0, 0)
-  glint.material.blending = T.AdditiveBlending
-  let lastTv = -1
+  const glint = placard(scene, eyes(), 0.37, 0.095, 0, 0, 0)
+  maps.add(glint.material.map)
+  disposables.add(glint.material)
   function update(sim) {
     const t = sim.time
     const target = sim.hunter.target
     glint.visible = false
-    passage.visible = sim.gateOpen.at(-1) > 0.001
-    for (const rotor of fans) rotor.rotation.z = -t * 1.44
-    for (const { obj, a } of lanterns) obj.rotation.y = a + 0.252 * Math.sin(t * 1.13 + obj.position.z)
+    for (const rotor of blades) rotor.rotation.z = -t * 1.77 + Math.sin(t * 2.31) * 0.21
+    for (const { obj, a } of lanterns) {
+      obj.rotation.y = a + 0.153 * Math.sin(t * 0.773 + obj.position.z)
+    }
     for (const obj of puppets) {
-      if (!obj.visible) continue
       const { skull } = obj.joints
-      const angle = diffAngle(facing(obj.position, sim.player), obj.rotation.y)
-      skull.rotation.y = clamp(angle, -1.233, 1.233)
-      skull.rotation.z = 0.253 + 0.117 * Math.cos(t + obj.position.x)
-      skull.rotation.x = 0.244
+      const angle = diffAngle(facing(obj.position, sim.asGhost ? sim.visitor : sim.player), obj.rotation.y)
+      skull.rotation.y = Math.floor(clamp(angle, -1.233, 1.233) * 7) / 7
+      skull.rotation.z = 0.187 + 0.115 * Math.cos(t + obj.position.x)
+      skull.rotation.x = 0.284
     }
     for (let i = 0; i < shutters.length; i++) {
-      const { joints } = shutters[i],
-        amount = sim.gateOpen[i] * 1.114
+      const { joints } = shutters[i], amount = sim.gateOpen[i] * 1.122
       joints.shutterR.position.x = amount
       joints.shutterL.position.x = -amount
     }
@@ -310,72 +212,49 @@ export function environment(layout, route, mat) {
       const p = objects.get(item.id)
       const occupied = item === target && distance(sim.player, item) < 7.2
       const age = occupied && item.rustled ? t - item.rustleAt : 5
-      const knock = age < 0.7 ? Math.abs(Math.sin(age * 19)) * 0.074 * (1 - age / 0.7) : 0
-      if (item.kind === 'locker') p.joints.hinge.rotation.y = -item.open * 3.034 - knock
-      if (item.kind === 'vent') p.joints.hatch.rotation.x = -item.open * 2.984 - knock
+      const knock = age < 0.7 ? Math.abs(Math.sin(age * 19)) * 0.073 * (1 - age / 0.7) : 0
+      if (item.kind === 'locker') p.joints.hinge.rotation.y = -item.open * 2.972 - knock
+      if (item.kind === 'vent') p.joints.hatch.rotation.x = -item.open * 2.804 - knock
       if (item.kind === 'doll') {
-        p.joints.mask.rotation.z = 0.17 + 0.045 * Math.sin(t * 2 + item.id) + item.open * 0.932 + knock * 3
+        p.joints.mask.rotation.z = 0.116 + 0.028 * Math.sin(t * 1.63 + item.id) + item.open * 0.78 + knock * 3
         const look = clamp(diffAngle(facing(item, sim.player), dir(item)), -1.08, 1.08)
         p.joints.mask.rotation.y = occupied ? look * clamp(7.2 - distance(sim.player, item), 0, 1) : 0
       }
-      if (occupied) {
-        const face = item.kind === 'doll',
-          high = item.kind === 'locker'
-        const host = face ? p.joints.mask : p
-        if (glint.parent !== host) host.add(glint)
+      if (occupied && item.kind !== 'doll') {
+        const high = item.kind === 'locker'
+        if (glint.parent !== p) p.add(glint)
         glint.visible = true
-        glint.position.set(
-          0.025 * Math.sin(t * 2) * (face ? 0 : 1),
-          face ? 0.146 : high ? 1.646 : 0.692,
-          face ? 0.107 : high ? 0.417 : 0.503
-        )
-        glint.scale.set(face ? 0.157 : 0.353, face ? 0.055 : 0.113, 1)
+        glint.position.set(0.021 * Math.sin(t * 2), high ? 1.663 : 0.674, high ? 0.384 : 0.357)
+        glint.scale.set(0.224, 0.076, 1)
         const blink = Math.sin(t * 2.573)
-        glint.material.opacity = blink < -0.88 ? 0.008 : age < 0.76 ? 1 : 0.715 + blink * 0.17
+        glint.material.opacity = blink < -0.88 ? 0.008 : age < 0.76 ? 0.844 : 0.446 + blink * 0.09
       }
-      if (item.kind === 'projector') p.joints.halo.rotation.y = t * (item.active > 0 ? 5 : 0.85)
-      if (item.id === sim.hidden) p.visible = false
-    }
-    if (t - lastTv > 0.097 || lastTv < 0) {
-      for (const { screen, item } of signs) {
-        if (objects.get(item.id).visible && distance(item, sim.player) < 12)
-          screen.update(t, sim.byId.get(item.id).active > 0)
-      }
-      if (screens.some(({ monitor }) => monitor.visible)) {
-        const live = sim.traps.some(item => item.kind === 'tv' && item.active)
-        broadcast.update(t, live || Math.sin(t * 1.631) > 0.21)
-        for (const { signal } of screens)
-          signal.material.opacity = live ? 0.992 : 0.376 + 0.21 * Math.sin(t * 2.776)
-      }
-      lastTv = t
+      if (item.kind === 'projector') p.joints.halo.rotation.x = 0.045 + (item.active ? 0.02 * Math.cos(t * 4) : 0)
     }
     for (const { d, point, obj } of marks) {
       obj.visible = sim.guidance && d > sim.progress - 0.864 && distance(sim.player, point) < 11
-      if (obj.visible) obj.material.opacity = 0.58 + 0.21 * Math.sin(t * 3 - d)
+      if (obj.visible) obj.material.opacity = clamp(1.16 - distance(sim.player, point) * 0.095, 0.26, 0.871)
     }
   }
   function cull(sim, far, fast, camera) {
-    // Closed sliding doors separate the six contiguous sectors of the serpentine hall.
-    let lo = zones.indexOf(zone(sim.player)),
-      hi = lo
+    // Cull relative to the active lens. A remote camera can be several rooms away.
+    const eye = camera.position
+    let lo = zones.indexOf(zone(eye)), hi = lo
     while (lo > 0 && sim.gateOpen[lo] > 0) lo--
     while (hi < 5 && sim.gateOpen[hi + 1] > 0) hi++
     const inSight = sightTest(camera, sim.sightBlocks, far)
     for (const entry of draws) {
       const { obj } = entry
-      const dx = obj.position.x - sim.player.x,
-        dz = obj.position.z - sim.player.z
+      const dx = obj.position.x - eye.x, dz = obj.position.z - eye.z
       const sq = dx * dx + dz * dz
       obj.visible = entry.near <= hi && entry.far >= lo && sq < far * far && inSight(entry)
-      if (obj.visible)
-        obj.detail(fast ? (sq > 25 ? 3 : sq > 3 ? 2 : 1) : sq > 81 ? 3 : sq > 25 ? 2 : sq > 6 ? 1 : 0)
+      if (obj.visible) obj.detail(fast ? (sq > 25 ? 3 : sq > 3 ? 2 : 1) : sq > 81 ? 3 : sq > 25 ? 2 : sq > 6 ? 1 : 0)
     }
+    if (sim.hidden) objects.get(sim.hidden).visible = false
+    passage.visible = sim.gateOpen.at(-1) > 0.001
   }
   return {
-    scene,
-    objects,
-    update,
-    cull,
+    scene, objects, update, cull,
     dispose() {
       for (const m of maps) m.dispose()
       for (const m of disposables) m.dispose()

@@ -49,6 +49,7 @@ test('disconnected layouts and corrupt saved data are rejected', () => {
     { ...layout, props: [...layout.props, layout.props[0]] },
     { ...layout, waypoints: [{ x: 1.8, z: 15 }] },
     { ...layout, props: [{ kind: '__proto__', x: 0, z: 3, id: 78, turn: 1 }] },
+    { ...layout, props: [{ ...layout.props[0], kind: ['projector'] }] },
     { ...layout, waypoints: [{ x: 0, z: Infinity }] },
   ])
     assert.equal(validLayout(data), false)
@@ -81,6 +82,23 @@ test('local storage round-trips the full layout and degrades safely', () => {
   assert.equal(readLayout(), null)
   delete globalThis.localStorage
 })
+test('the original V1 save key, ids and footprints still load without rewriting the layout', () => {
+  const bytes = readFileSync(new URL('./fixtures/layout-v1.json', import.meta.url), 'utf8')
+  const v1 = JSON.parse(bytes)
+  assert.equal(STORE, 'cyber-haunted-house.layout.v1')
+  const previous = globalThis.localStorage
+  globalThis.localStorage = { getItem: key => key === STORE ? bytes : null }
+  try {
+    const restored = readLayout()
+    assert.deepEqual(restored, v1)
+    assertRoute(restored)
+    assert.equal(propTypes[restored.props[0].kind].name, '镜中影')
+    assert.equal(propTypes[restored.props[7].kind].name, '监控机')
+  } finally {
+    if (previous === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = previous
+  }
+})
 test('wall collision prevents tunnelling even for a long motion', () => {
   const blocks = plan(defaultLayout()).nav.blocks
   const p = { ...START }
@@ -97,13 +115,23 @@ test('each GLB has geometry, a preview and the expected articulated parts', () =
     door: ['shutterR', 'shutterL'],
     locker: ['hinge'],
     vent: ['hatch'],
-    ghost: ['face', 'spine', 'mandible'],
-    visitor: ['legL', 'legR', 'kneeR', 'forearmL'],
+    ghost: ['face', 'spine', 'mandible', 'skirt', 'knees', 'armL', 'armR', 'forearmL', 'forearmR', 'wristL', 'wristR'],
+    visitor: ['legL', 'legR', 'kneeR', 'forearmL', 'mouth', 'eyes', 'brows'],
     doll: ['mask'],
     projector: ['halo'],
   }
-  assert.equal(files.length, 30)
+  assert.equal(files.length, 36)
   for (const name of [
+    'window',
+    'apartment',
+    'notice',
+    'grip',
+    'cables',
+    'tube',
+    'claw',
+    'ghost',
+    'visitor',
+    ...Object.keys(joints),
     'floor',
     'wall',
     'ceiling',
@@ -126,6 +154,12 @@ test('each GLB has geometry, a preview and the expected articulated parts', () =
     assert.equal(bytes.readUInt32LE(4), 2)
     const data = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
     assert.ok(data.meshes.length > 0)
+    for (const mesh of data.meshes) {
+      for (const { attributes } of mesh.primitives) {
+        assert.ok(Number.isInteger(attributes.TEXCOORD_0), name + ' lacks material UVs')
+      }
+    }
+    if (Object.hasOwn(propTypes, name)) assert.ok(statSync('public/art/props/' + name + '.webp').size > 512)
     for (const joint of joints[name] ?? []) assert.ok(data.nodes.some(n => n.name === joint))
     const preview = readFileSync('blender/previews/' + name + '.png')
     assert.equal(preview.readUInt32BE(16), 720)

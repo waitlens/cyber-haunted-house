@@ -13,8 +13,8 @@ import {
   zones,
 } from './level.js'
 
-const palette = { hide: '#ff536a', trap: '#55eddf', scene: '#d7b578' }
-const font = '"Noto Sans CJK SC","Microsoft YaHei",sans-serif'
+const palette = { hide: '#922c23', trap: '#3c593f', scene: '#9c692a' }
+const font = '"Noto Serif CJK SC","Songti SC", SimSun,serif'
 // Label anchors point into the unused space between the turns in the floor plan.
 const labels = [
   [2.26, 14.1, 1],
@@ -74,20 +74,20 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     g.fillRect(x, z, w, h)
   }
   for (const t of tiles) {
-    rect(t.x - 2, t.z - 2, 4.02, 4.02, '#172431')
-    g.strokeStyle = '#1f3443'
+    rect(t.x - 2, t.z - 2, 4.02, 4.02, '#f2e8ccde')
+    g.strokeStyle = '#baa9885c'
     g.lineWidth = pix
     for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) g.strokeRect(t.x + i, t.z + j, 1, 1)
-    g.strokeStyle = '#2d4051'
+    g.strokeStyle = '#a89a772f'
     g.strokeRect(t.x - 2, t.z - 2, 4, 4)
   }
   for (const b of walls) {
     g.save()
     g.translate(b.x, b.z)
     g.rotate(-dir(b))
-    rect(-2.07, -0.146, 4.14, 0.29, '#4b6076')
-    rect(-1.99, 0.035, 3.98, 0.073, '#99b0bf')
-    for (let i = -2; i <= 2; i++) rect(i - 0.05, -0.12, 0.106, 0.234, '#1a303e')
+    rect(-2.07, -0.146, 4.14, 0.29, '#4a4132')
+    rect(-1.99, 0.035, 3.98, 0.073, '#766c52')
+    for (let i = -2; i <= 2; i++) rect(i - 0.05, -0.12, 0.106, 0.234, '#c8b895')
     g.restore()
   }
   for (const b of gates) {
@@ -95,23 +95,23 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     g.translate(b.x, b.z)
     g.rotate(-dir(b))
     for (const k of [-1, 1]) {
-      rect(k * 1.57 - 0.47, -0.296, 0.94, 0.592, '#697b90')
-      rect(1.17 * k - 0.08, -0.31, 0.16, 0.62, b.end ? '#ffc269' : '#55cce3')
+      rect(k * 1.57 - 0.47, -0.296, 0.94, 0.592, '#45382d')
+      rect(1.17 * k - 0.08, -0.31, 0.16, 0.62, b.end ? '#9a3b24' : '#847149')
     }
     g.restore()
   }
-  for (const b of pillars) rect(b.x - 0.219, b.z - 0.219, 0.438, 0.438, '#8091a8')
+  for (const b of pillars) rect(b.x - 0.219, b.z - 0.219, 0.438, 0.438, '#4a4132')
   if (scale > 11) {
     g.save()
     const active = opts.player && zone(opts.player)
     const fs = edit ? Math.min(16 * pix, Math.max(11 * pix, 0.72)) : 0.786
     labels.forEach(([x, z, side], i) => {
       const highlight = active === zones[i]
-      const color = highlight ? (opts.asGhost ? '#ff5570' : '#66fff1') : '#8395a9'
+      const color = highlight ? '#891f1a' : '#484231'
       const end = x + side * 1.21
-      line(g, x, z, end, z, highlight ? color : '#495e70', 1.21 * pix)
+      line(g, x, z, end, z, highlight ? color : '#6e5e40', 1.21 * pix)
       rect(x - 0.078, z - 0.078, 0.156, 0.156, color)
-      g.font = '500 ' + fs + 'px ' + font
+      g.font = 'bold ' + fs + 'px ' + font
       g.textAlign = side < 0 ? 'right' : 'left'
       g.fillStyle = color
       g.fillText('0' + (i + 1) + '  ' + zones[i], end + side * 0.315, z - 0.023, 5.31)
@@ -122,10 +122,10 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     g.beginPath()
     route.points.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)))
     g.lineWidth = pix * 5
-    g.strokeStyle = '#2deae429'
+    g.strokeStyle = '#97231219'
     g.stroke()
-    g.lineWidth = pix * 1.8
-    g.strokeStyle = '#53f6e9'
+    g.lineWidth = pix * 1.94
+    g.strokeStyle = '#923422'
     g.setLineDash([0.315, 0.18])
     g.stroke()
     g.setLineDash([])
@@ -135,7 +135,7 @@ export function drawPlan(g, view, layout, route, opts = {}) {
       g.save()
       g.translate(p.x, p.z)
       g.rotate(Math.atan2(b.z - p.z, b.x - p.x))
-      g.fillStyle = '#8affeb'
+      g.fillStyle = '#8f2f1d'
       g.beginPath()
       g.moveTo(0.319, 0)
       g.lineTo(-0.234, -0.213)
@@ -149,8 +149,8 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     layout.waypoints.forEach((p, i) => {
       const selected = i === opts.pin
       const r = Math.max(0.359, pix * 7.33)
-      circle(g, p.x, p.z, r, selected ? '#ff3652' : '#122930', selected ? '#fff' : '#7ef7ec', pix * 1.42)
-      g.fillStyle = selected ? 'white' : '#c8fff9'
+      circle(g, p.x, p.z, r, selected ? '#2c3025' : '#8c3023', selected ? '#fff' : '#f6edd0', pix * 1.42)
+      g.fillStyle = selected ? 'white' : '#f5e6c5'
       g.font = 'bold ' + r * 1.27 + 'px monospace'
       g.fillText(String(i + 1), p.x, p.z + 0.02)
     })
@@ -160,7 +160,7 @@ export function drawPlan(g, view, layout, route, opts = {}) {
       wide = data.width,
       deep = data.depth
     const active = opts.selected === p.id
-    const color = place ? (opts.invalid ? '#ff1244' : '#defdf5') : active ? '#fdf8ec' : palette[data.type]
+    const color = place ? (opts.invalid ? '#c73514' : '#28271c') : active ? '#17170c' : palette[data.type]
     g.save()
     g.translate(p.x, p.z)
     g.rotate(-dir(p))
@@ -171,7 +171,7 @@ export function drawPlan(g, view, layout, route, opts = {}) {
       g.strokeRect(-wide / 2 - 0.139, -deep / 2 - 0.139, wide + 0.278, deep + 0.278)
       g.setLineDash([])
     }
-    rect(-wide / 2, -deep / 2, wide, deep, '#0b111c')
+    rect(-wide / 2, -deep / 2, wide, deep, '#f1e2bc')
     rect(-wide / 2, -deep / 2, wide, deep, color + '36')
     g.strokeStyle = color
     g.lineWidth = pix * 1.41
@@ -185,6 +185,16 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     } else if (p.kind === 'cart' || p.kind === 'altar') {
       rect(-wide * 0.401, -0.185, wide * 0.802, 0.37, color + '72')
       for (const side of [-1, 1]) rect(wide * 0.296 * side, -0.3, 0.059, 0.6, color)
+    } else if (p.kind === 'well' || p.kind === 'umbrella') {
+      circle(g, 0, 0, s * 0.819, null, color, 1.39 * pix)
+      circle(g, 0, 0, s * 0.477, p.kind === 'well' ? color : null, color, pix)
+      if (p.kind === 'umbrella') for (let j = 0; j < 8; j++) {
+        line(g, 0, 0, Math.cos(j * Math.PI / 4) * s * 0.83, Math.sin(j * Math.PI / 4) * s * 0.83, color, pix)
+      }
+    } else if (p.kind === 'projector' || p.kind === 'desk') {
+      g.strokeRect(-wide * 0.32, -0.34, wide * 0.64, 0.55)
+      if (p.kind === 'projector') line(g, -0.148, 0.052, 0.126, -0.174, color, 1.25 * pix)
+      else rect(-0.168, 0.262, 0.336, 0.19, color)
     } else if (p.kind === 'tv') {
       g.strokeRect(-wide * 0.34, -0.26, wide * 0.68, 0.48)
       rect(-0.243, -0.02, 0.41, 0.047, color)
@@ -208,17 +218,17 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     ['入口', START, 1],
     ['出口', END, -1],
   ]) {
-    circle(g, p.x, p.z, 0.316, '#fdb455', '#ffda89', pix)
-    g.fillStyle = '#ffd797'
+    circle(g, p.x, p.z, 0.316, '#831f18', '#f3e0b6', pix)
+    g.fillStyle = '#7f2c22'
     g.font = 'bold ' + Math.max(0.464, (edit ? 12 : 21) * pix) + 'px ' + font
     g.fillText(name, p.x, p.z + 1.999 * k)
   }
   if (opts.player) {
     const p = opts.player
-    if (opts.guest) circle(g, opts.guest.x, opts.guest.z, 0.48, '#ffb945', 'white', 2 * pix)
+    if (opts.guest) circle(g, opts.guest.x, opts.guest.z, 0.48, '#b67516', 'white', 2 * pix)
     g.translate(p.x, p.z)
     g.rotate(-p.yaw)
-    g.fillStyle = '#8afffc3b'
+    g.fillStyle = '#9d271f43'
     g.beginPath()
     g.moveTo(0, 0)
     g.lineTo(-1.65, -2.73)
@@ -230,7 +240,7 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     g.lineTo(0, 0.36)
     g.lineTo(-0.52, 0.59)
     g.closePath()
-    g.fillStyle = opts.asGhost ? '#ff3550' : '#58ffec'
+    g.fillStyle = opts.asGhost ? '#972a1d' : '#2f4736'
     g.fill()
     g.strokeStyle = '#fff'
     g.lineWidth = 1.7 * pix

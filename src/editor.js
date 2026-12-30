@@ -26,7 +26,7 @@ function markup() {
   return `
   <header class="edit-head">
     <div class="edit-brand"><button class="edit-back" id="leave-editor" title="返回主菜单" aria-label="返回主菜单">${sym('back', 24)}</button>
-      <h2>${sym('editor', 30)} 老板模式</h2><i></i><span>七号场馆</span></div>
+      <h2>${sym('editor', 30)} 老板模式</h2><i></i><span>槐荫公寓 · 七号楼</span></div>
     <div class="edit-main-actions">
       <button class="btn" id="load">${sym('load')} 读取布局</button>
       <button class="btn" id="save">${sym('save')} 保存布局</button>
@@ -45,7 +45,7 @@ function markup() {
       <button data-tool="route">${sym('route')} 绘制路线</button>
     </div>
     <section class="library">
-      <div class="palette-title"><i class="slashes"></i>道具库</div>
+      <div class="palette-title"><i class="stamp"></i>道具库</div>
       <div class="asset-grid">${Object.entries(propTypes)
         .map(
           ([id, d]) => `
@@ -59,7 +59,7 @@ function markup() {
         .join('')}</div>
     </section>
     <section class="route-block">
-       <div class="palette-title"><i class="slashes"></i>游客路线</div>
+       <div class="palette-title"><i class="stamp"></i>游客路线</div>
        <div class="route-count"><span id="pin-count"></span><span id="distance"></span></div>
        <button id="remove-pins" class="btn">${sym('route', 17)} 清空路点</button>
     </section>
@@ -82,7 +82,7 @@ function markup() {
       </div>
     </div>
     <div class="draw-area">
-      <canvas id="plan" tabindex="0" aria-label="场馆平面图"></canvas>
+      <canvas id="plan" tabindex="0" aria-label="七号楼平面图"></canvas>
       <div id="hover" hidden></div>
       <div id="blocked" hidden></div>
     </div>
@@ -320,7 +320,7 @@ export class Editor {
     } else if (this.tool === 'place') {
       const item = this.candidate(p)
       if (this.layout.props.length >= MAX_PROPS) {
-        toast('物件已达场馆容量')
+        toast('物件数量已达上限')
         return
       }
       if (!this.invalid) {
@@ -329,7 +329,7 @@ export class Editor {
         this.setTool('select')
         this.selected = item.id
         this.commit(draft)
-      } else toast('这里放不下，请避开墙、闸门、物体和路点')
+      } else toast('这里放不下，请避开墙、推拉门、物体和路点')
     } else if (pin >= 0) {
       this.pin = pin
       this.selected = null
@@ -512,7 +512,7 @@ export class Editor {
   reframe() {
     this.dx = clamp(this.dx, -this.w * this.zoom * 0.44, this.w * this.zoom * 0.44)
     this.dy = clamp(this.dy, -this.h * this.zoom * 0.44, this.h * this.zoom * 0.44)
-    this.view = fitPlan(this.w, this.h, Math.min(42, this.h * 0.08), this.zoom, this.dx, this.dy)
+    this.view = fitPlan(this.w, this.h, Math.min(42, this.h * 0.08, this.w * 0.05), this.zoom, this.dx, this.dy)
     $('fit').textContent = Math.round(this.zoom * 100) + '%'
     this.paint()
   }
@@ -541,7 +541,7 @@ export class Editor {
       v = this.view
     g.clearRect(0, 0, this.w, this.h)
     const step = v.scale
-    g.strokeStyle = '#54698623'
+    g.strokeStyle = '#735e3b20'
     g.lineWidth = 1
     g.beginPath()
     for (let i = v.x % step; i < this.w; i += step) {
@@ -553,7 +553,7 @@ export class Editor {
       g.lineTo(this.w, j)
     }
     g.stroke()
-    g.fillStyle = '#6b8ba467'
+    g.fillStyle = '#6c593851'
     for (let i = v.x % (step * 4); i < this.w; i += step * 4)
       for (let j = v.z % (step * 4); j < this.h; j += step * 4) {
         g.fillRect(i - 2.5, j, 6, 1)
@@ -583,11 +583,11 @@ export class Editor {
       g.moveTo(p.x, p.y)
       g.lineTo(m.x, m.y)
       g.lineTo(q.x, q.y)
-      g.strokeStyle = '#c5ffedbd'
+      g.strokeStyle = '#862716ad'
       g.setLineDash([5, 5])
       g.lineWidth = 1.4
       g.stroke()
-      g.fillStyle = '#93faef'
+      g.fillStyle = '#862716'
       g.fillRect(m.x - 4, m.y - 4, 8, 8)
       g.restore()
     }

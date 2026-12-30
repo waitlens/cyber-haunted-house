@@ -15,16 +15,16 @@ export function toast(text) {
   }, 2500)
 }
 export const choices = [
-  ['ghost', '扮演鬼怪', '潜伏在暗处，伺机惊吓游客'],
-  ['visitor', '扮演游客', '用手机照亮前路，找到出口'],
-  ['editor', '老板模式', '布置道具，规划游览路线'],
+  ['ghost', '扮演鬼怪', '藏在暗处，等游客走近'],
+  ['visitor', '扮演游客', '举起手机，寻找出口'],
+  ['editor', '老板模式', '布置道具，绘制游览路线'],
 ]
 export function menuHTML() {
   return `
-    <div class="cover"><div class="cover-image"></div><div class="interference"></div><div class="sparks"></div></div>
+    <div class="cover"><div class="cover-image"></div><div class="tape-grain"></div><div class="motes"></div></div>
     <div class="menu-shade"></div>
     <div class="mast">
-      <div class="venue"><span class="live-dot"></span>七号场馆 <i></i> 回魂夜</div>
+      <div class="venue"><span>${icon('tape', 25)}</span>槐荫公寓 <i></i> 七号楼</div>
       <div class="utilities">
         <button id="audio" aria-label="开关音效"></button>
         <button id="fullscreen" aria-label="切换全屏" title="切换全屏">${icon('fullscreen', 22)}</button>
@@ -33,12 +33,12 @@ export function menuHTML() {
     <div class="front">
       <h1><img src="${import.meta.env.BASE_URL}art/wordmark.png" alt="赛博鬼屋模拟器" draggable="false"></h1>
       <div class="chooser">
-        <div class="choice-heading"><span class="slashes"></span>选择身份<div></div></div>
+        <div class="choice-heading"><span class="stamp"></span>选择身份<div></div></div>
         <div class="roles">${choices
           .map(
             ([name, title, desc], index) => `
           <button class="role ${index === 0 ? 'selected' : ''}" id="play-${name}" data-mode="${name}">
-            <span class="role-symbol">${icon(name, 44)}</span>
+            <span class="role-symbol">${icon(name, 42)}</span>
             <span class="role-info"><b>${title}</b><span>${desc}</span></span>
             <span class="forward">${icon('arrow', 24)}</span>
           </button>`

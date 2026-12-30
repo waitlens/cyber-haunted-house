@@ -50,7 +50,7 @@ export function modal(title, html, actions, closed) {
   const panel = $('dialog')
   panel.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <button class="dismiss" aria-label="关闭">${icon('close', 22)}</button>
-    <h2 id="modal-title"><i class="slashes"></i>${title}</h2>
+    <h2 id="modal-title"><i class="stamp"></i>${title}</h2>
     <div class="modal-body">${html}</div>
     <div class="modal-actions">${actions.map(([title, fn, main]) => `<button class="btn ${main ? 'primary' : ''}">${title}</button>`).join('')}</div></div>`
   panel.hidden = false
@@ -73,21 +73,21 @@ const guides = [
     '在藏身点等游客靠近，按空格跳出。游客从入口走到出口，这一场就结束了。',
     [
       ['移动、疾行', 'W', 'A', 'S', 'D', 'Shift'],
-      ['转动视角', '移动鼠标'],
+      ['转动视角', '鼠标或方向键'],
       ['藏入、安静离开或启动身旁机关', 'E'],
       ['出击、跳出', '左键', '空格'],
       ['移形到游客前方的藏身点', 'Q'],
-      ['遥控投影、电视、警灯、幻视滤镜', '1', '2', '3', '4'],
+      ['镜中影、雪花电视、闪烁灯管、监控机', '1', '2', '3', '4'],
       ['开关地面引导、按住查看地图', 'M', 'Tab'],
       ['返回主菜单', 'Esc'],
     ],
   ],
   [
     '游客',
-    '沿地面箭头寻找出口。手电持续照向柜子、通风口或假人，可以提前发现鬼影。',
+    '沿地面箭头寻找出口。手电持续照向旧木柜、通风口或纸扎人，可以提前发现鬼影。',
     [
       ['移动、疾行', 'W', 'A', 'S', 'D', 'Shift'],
-      ['转动视角', '移动鼠标'],
+      ['转动视角', '鼠标或方向键'],
       ['开关手机手电', '左键', 'F'],
       ['聚光扫描', '按住右键'],
       ['开关地面引导', 'M'],
@@ -172,7 +172,7 @@ export function preferences(settings, onApply) {
   }
   modal(
     '体验设置',
-    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整画面清晰度。减弱闪烁会降低频闪与故障干扰强度。</aside>`,
+    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整画面清晰度。减弱闪烁会降低灯管闪烁和录像干扰强度。</aside>`,
     [
       [
         '恢复默认',

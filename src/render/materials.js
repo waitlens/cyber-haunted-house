@@ -1,16 +1,19 @@
 import * as T from 'three'
+import { surfaceMap } from './models.js'
 
-// Colours in this pipeline are graded display values, from the GLB's sRGB swatches to the final pass.
+// All swatches and camera passes use display-space values. The four slices of
+// irradiance are contiguous in the atlas so a light costs two bilinear samples.
 const sampleLight = /* glsl */ `
 uniform sampler2D lightField;
-vec4 lighting(vec3 p){
-  vec2 st=clamp((p.xz+2.)/vec2(36.,24.),vec2(.001,.003),vec2(.999,.997));
+vec4 lighting(vec3 p) {
+  vec2 st=clamp((p.xz+2.)/vec2(36.,24.),vec2(.002,.003),vec2(.998,.997));
   #ifdef FLOOR
     return texture2D(lightField,vec2(st.x,st.y*.25));
+  #else
+    float level=clamp(p.y*.852,0.,2.995);
+    st.y=(st.y+floor(level))*.25;
+    return mix(texture2D(lightField,st),texture2D(lightField,st+vec2(0,.25)),fract(level));
   #endif
-  float level=clamp(p.y*.852,0.,2.995);
-  st.y=(st.y+floor(level))*.25;
-  return mix(texture2D(lightField,st),texture2D(lightField,st+vec2(0,.25)),fract(level));
 }
 `
 const vertex = /* glsl */ `
@@ -21,6 +24,7 @@ const vertex = /* glsl */ `
 attribute vec4 surface;
 attribute vec3 radiance;
 varying vec3 P, N, lum;
+varying vec2 atlasUV;
 varying vec4 finish;
 #ifdef FLOOR
   uniform mat4 mirrorVP;
@@ -28,28 +32,33 @@ varying vec4 finish;
 #endif
 void main() {
   vec4 world = modelMatrix * vec4(position,1.);
+  #ifdef MONSTER
+    // Let the hair and soaked hem pool against the floor during a crawl.
+    float drag=max(.016-world.y,0.);
+    world.xz+=drag*vec2(.263,-.47);
+    world.y+=drag;
+  #endif
   P=world.xyz;
   #ifdef VERTEX_LIGHT
     nearby=lighting(P);
   #endif
   N=mat3(modelMatrix)*normal;
   lum=radiance*2.;
+  atlasUV=uv;
   finish=surface;
   gl_Position=projectionMatrix*viewMatrix*world;
   #ifdef FLOOR
     mirrorPos=mirrorVP*world;
   #endif
-  #ifdef HELD
-    gl_Position.z=gl_Position.z*.17-gl_Position.w*.67;
-  #endif
 }
 `
 const fragment = /* glsl */ `
 varying vec3 P, N, lum;
+varying vec2 atlasUV;
 varying vec4 finish;
-uniform sampler2D grime;
+uniform sampler2D grime, swatches;
 uniform vec3 beamOrigin, beamDir;
-uniform float beamPower, focus, time, mains, alarm, ghostSight;
+uniform float beamPower, focus, time, mains, alarm, ghostSight, exposure;
 #ifdef MONSTER
   uniform float dissolve;
 #endif
@@ -68,128 +77,116 @@ void main(){
   vec3 v=delta*inversesqrt(dist2);
   vec3 n=normalize(N);
   n*=sign(dot(n,v));
-  #ifdef HOLOGRAM
-    if(fract(P.y*64.-time*1.7)<.18) discard;
-    float rim=1.-max(0.,dot(n,v));
-    vec3 hologram=vec3(.048,.839,.957)*(.079+finish.r*.914+.466*rim)+lum;
-    gl_FragColor=vec4(hologram,.87);
-    return;
-  #endif
   #ifdef VERTEX_LIGHT
     vec4 light=nearby;
   #else
     vec4 light=lighting(P);
   #endif
-  vec3 base=finish.rgb;
+  vec3 wear=texture2D(swatches,atlasUV).rgb;
+  wear=mix(vec3(1.),max(vec3(.13),wear*1.366-.175),step(.0001,atlasUV.x));
+  vec3 base=finish.rgb*wear;
   float fresnel=1.-clamp(dot(n,v),0.,1.);
   float gloss=finish.w;
-  vec2 uv = (abs(n.y)>.65 ? P.xz : vec2(abs(n.x)>abs(n.z)?P.z:P.x,P.y));
+  vec2 flatUV=abs(n.y)>.65 ? P.xz : vec2(abs(n.x)>abs(n.z)?P.z:P.x,P.y);
   #ifdef MONSTER
-    if(dissolve>0.){
-      float band=floor(P.y*112.);
-      if(fract(sin(band*3.871)*8103.271)<dissolve)discard;
-    }
-    vec4 noise=texture2D(grime,uv*2.64);
+    vec4 grain=texture2D(grime,flatUV*1.98);
+    if(dissolve>0. && grain.a<dissolve)discard;
+  #elif defined(BUILDING) || defined(FLOOR)
+    vec4 grain=texture2D(grime,flatUV*.362);
   #else
-    vec4 noise=texture2D(grime,uv*.41);
+    vec4 grain=vec4(.5);
   #endif
-  float grain=dot(noise.rgb-vec3(.5),vec3(.59,.63,.21));
-  base*=clamp(1.+grain,.39,1.38);
   #ifdef BUILDING
-    float corrosion=smoothstep(.685,.85,noise.r+noise.g*.13);
-    base=mix(base,base*vec3(.73,.31,.42),corrosion*.85);
-    base*=.54+.46*smoothstep(.0001,.57,P.y);
-    base*=1.-smoothstep(2.87,3.56,P.y)*.24;
+    float mildew=smoothstep(.43,.718,grain.b*.812+grain.r*.38);
+    base*=mix(vec3(1.),vec3(.615,.674,.51),mildew);
+    base*=.566+.434*smoothstep(.01,.71,P.y);
+    base*=1.-smoothstep(2.845,3.59,P.y)*.253;
+    base*=.93+.14*grain.g;
   #endif
   vec3 lit=light.rgb*2.63;
-  float top=.765+.28*n.y;
-  float g=gloss*fresnel*fresnel*fresnel;
-  float spec=clamp(.60+.29*n.y+.22*n.x,0.,1.);
-  vec3 ambient=vec3(.112,.166,.247)+ghostSight*vec3(.105,.037,.074);
-  vec3 color=base*(ambient+lit*(.86+.31*spec)*mains)*top;
-  color+=g*(.047+lit*.163)*mains*clamp(.9+grain*.7,.2,1.24);
-  color+=base*vec3(.97,.066,.095)*alarm;
-  vec3 ray=-v;
-  float range2=dist2;
-  if(ghostSight>.5){
-    vec3 beam=P-beamOrigin;
-    range2=max(dot(beam,beam),.00001);
-    ray=beam*inversesqrt(range2);
-  }
-  float cone=clamp((1.-dot(ray,beamDir))*mix(8.8,25.,focus),0.,2.);
-  #ifdef ECONOMY
-    float power=beamPower*clamp((1.062-cone)*3.225,0.,1.08)/(1.+range2*.038);
-  #else
-  float halo=max(0.,1.-cone*.79);
-  float circle=1.-smoothstep(.72,1.,cone);
-  float rings=.83+.16*smoothstep(.42,.65,cone);
-  float power=beamPower*(.21*halo+.96*circle*rings+.22*max(0.,.38-cone))
-    /(1.+range2*.038);
-  #endif
-  power*=.27+.73*max(0.,dot(n,-ray));
-  color+=base*power*vec3(.94,1.,1.04)+gloss*.043*power;
+  float g=gloss*fresnel*fresnel;
+  float top=.735+.241*n.y+.112*n.x;
+  vec3 ambient=vec3(.139,.154,.117)+ghostSight*vec3(.084,.089,.063);
+  vec3 color=base*(ambient+lit*(.86+.173*n.z)*mains)*top;
+  color+=g*(.031+lit*.261)*mains;
+  // The beam is attached to the camera in visitor mode, to the other actor
+  // in the security feed and in ghost mode.
+  vec3 beam=P-beamOrigin;
+  float range2=max(dot(beam,beam),.0001);
+  vec3 ray=beam*inversesqrt(range2);
+  float cone=clamp((1.-dot(ray,beamDir))*mix(7.436,28.1,focus),0.,2.);
+  float core=1.-smoothstep(.043,.95,cone);
+  float spill=max(0.,1.-cone*.54);
+  float power=beamPower*(.743*core+.254*spill+.094*max(0.,1.-cone*5.))/(1.+range2*.049);
+  power*=.18+.82*max(0.,dot(n,-ray));
+  color+=base*power*vec3(.973,1.,.887)+gloss*.034*power;
   #ifndef ECONOMY
-  float highlight=max(.0,dot(n,ghostSight>.5?normalize(v-ray):v));
-  highlight*=highlight;highlight*=highlight;highlight*=highlight;highlight*=highlight;
-  color+=gloss*vec3(.27,.37,.46)*power*highlight*highlight;
+    float spot=max(.0,dot(n,normalize(v-ray)));
+    spot*=spot;spot*=spot;spot*=spot;spot*=spot;
+    color+=gloss*vec3(.31,.336,.249)*power*spot*spot;
   #endif
   #ifdef FLOOR
-    if(P.y>-.012 && n.y>.83){
-      vec2 coord=.5+.5*mirrorPos.xy/mirrorPos.w;
-      vec4 wet=texture2D(grime,P.xz*vec2(.196,.477));
-      coord+=(vec2(wet.g*.33+wet.r*.67,noise.a*.64+noise.g*.36)-.5)*vec2(.018,.063);
-      float mask=smoothstep(.35,.56,wet.r+noise.r*.164);
+    if(P.y>-.013 && n.y>.83){
+      vec4 wet=texture2D(grime,P.xz*vec2(.193,.454));
+      float mask=smoothstep(.384,.635,wet.r+grain.r*.141);
+      color*=.888+grain.r*.191-mask*.135;
       if(reflections>.5){
-        vec3 reflectColor=texture2D(mirror,clamp(coord,.0,1.)).rgb;
-        color+=reflectColor*(.14+.32*mask+.18*fresnel);
+        vec2 coord=.5+.5*mirrorPos.xy/mirrorPos.w;
+        coord+=(vec2(wet.g*.32+wet.r*.68,grain.a*.63+grain.g*.37)-.5)*vec2(.019,.078);
+        vec3 reflected=texture2D(mirror,clamp(coord,.0,1.)).rgb;
+        color+=reflected*(.038+.27*mask+.219*fresnel);
       }
-      color+=lit*(.028+mask*.087)*mains;
-      color*=.84+grain*.33;
+      color+=lit*(.035+mask*.106)*mains;
     }
   #endif
-  #ifdef HELD
-    color=base*(vec3(.31,.353,.445)+lit*.719+alarm*vec3(.96,.117,.12))*(.8+.39*n.y)
-      +base*max(.0,dot(n,vec3(-.65,.65,-.31)))*vec3(.089,.422,.57)
-      +g*vec3(.097,.171,.216);
-    color+=base*max(.0,dot(n,vec3(.7,.4,-.4)))*vec3(.69,.073,.168);
-    color*=.71;
-  #endif
   #ifdef ACTOR
-    color+=base*vec3(.295,.308,.36)*(.9+.193*n.y)+base*fresnel*vec3(.19,.4,.47);
+    float key=max(0.,dot(mat3(viewMatrix)*n,vec3(-.645,.638,.421)));
+    color+=base*vec3(.19,.198,.177)*(.739+.24*n.y+key*.89)+base*fresnel*vec3(.151,.161,.137);
   #endif
   #ifdef MONSTER
     vec3 faceN=mat3(viewMatrix)*n;
-    float cold=max(0.,dot(faceN,vec3(-.69,.53,.444)));
-    float ember=max(0.,dot(faceN,vec3(.86,.185,.182)));
-    vec3 sidelight=vec3(.36,.922,1.)*cold+vec3(1.27,.034,.136)*ember;
-    float dirt=smoothstep(.395,.71,noise.r+noise.g*.143);
-    color=base*(vec3(.096,.114,.169)+lit*.197+sidelight+.112*power)*(.674+.374*dirt)
-      +sidelight*(g*.54+gloss*.083);
-    color+=g*vec3(.316,.087,.125);
+    float key=max(0.,dot(faceN,vec3(-.623,.663,.396)));
+    float rim=max(0.,dot(faceN,vec3(.91,.318,-.087)));
+    vec3 sidelight=vec3(.59,.65,.54)*key+vec3(.391,.346,.212)*rim;
+    float dirt=smoothstep(.356,.67,grain.r+grain.g*.116);
+    color=base*(vec3(.159,.172,.142)+lit*.21+sidelight+.243*power)*(.726+.274*dirt)
+      +sidelight*(g*.46+gloss*.058);
+    color+=g*vec3(.145,.157,.117);
   #endif
-  float peak=max(0.,max(color.r,max(color.b,color.g))-.454);
-  color*=(.454+.436*peak/(peak+.41))/(.454+peak);
-  color*=mix(light.a,1.,smoothstep(.0,.57,P.y));
+  #ifdef HELD
+    vec3 viewN=mat3(viewMatrix)*n;
+    vec3 edge=vec3(.352,.371,.329)*max(0.,dot(viewN,vec3(-.681,.57,.425)));
+    vec3 screenFill=(1.-ghostSight)*vec3(.151,.183,.176)*max(0.,viewN.z);
+    color=base*(vec3(.275,.28,.247)+lit*.412+edge+screenFill)*(.83+.352*viewN.y)+g*vec3(.127,.134,.112);
+    color*=exposure*(.875-.153*alarm);
+  #endif
+  float peak=max(0.,max(color.r,max(color.b,color.g))-.481);
+  color*=(.481+.427*peak/(peak+.42))/(.481+peak);
+  color*=mix(light.a,1.,smoothstep(.0,.51,P.y));
   vec3 hot=lum;
   #ifdef BUILDING
-    hot*=.09+.91*mains;
+    hot*=.06+.94*mains;
   #endif
-  color+=hot*(.951+.047*sin(6.*time));
-  float fog=1.-exp(-dist2*.0062);
-  color=mix(color,vec3(.038,.092,.126)+vec3(.092,-.019,-.024)*alarm,clamp(fog,0.,1.));
+  color+=hot;
+  float fog=1.-exp(-dist2*.00773);
+  vec3 mist=vec3(.089,.103,.078)+.061*lit*mains;
+  color=mix(color,mist,fog);
   gl_FragColor=vec4(color,1.);
 }
 `
+
 export function worldMaterials(grime, economy = false) {
   const uniforms = {
     lightField: { value: null },
     rasterHeight: { value: 720 },
     grime: { value: grime },
+    swatches: { value: surfaceMap },
     mirrorVP: { value: new T.Matrix4() },
     mirror: { value: null },
     reflections: { value: 1 },
     mains: { value: 1 },
     time: { value: 0 },
+    exposure: { value: 1 },
     alarm: { value: 0 },
     ghostSight: { value: 0 },
     dissolve: { value: 0 },
@@ -201,17 +198,14 @@ export function worldMaterials(grime, economy = false) {
   function mat(defines = {}) {
     if (economy) {
       defines.ECONOMY = 1
-      if (!defines.FLOOR && !defines.BUILDING && !defines.HOLOGRAM) defines.VERTEX_LIGHT = 1
+      if (!defines.FLOOR && !defines.BUILDING) defines.VERTEX_LIGHT = 1
     }
     return new T.ShaderMaterial({
       uniforms,
       defines,
       vertexShader: vertex,
       fragmentShader: fragment,
-      side: defines.ACTOR ? T.DoubleSide : T.FrontSide,
-      transparent: !!defines.HOLOGRAM,
-      depthWrite: true,
-      blending: T.NormalBlending,
+      side: defines.ACTOR || defines.MONSTER ? T.DoubleSide : T.FrontSide,
     })
   }
   return {
@@ -222,105 +216,58 @@ export function worldMaterials(grime, economy = false) {
     floor: mat({ FLOOR: 1 }),
     wall: mat({ BUILDING: 1 }),
     held: mat({ HELD: 1 }),
-    holo: mat({ HOLOGRAM: 1 }),
   }
 }
 
-const screenVertex = /* glsl */ `
-varying vec2 screen;
-void main(){
-  screen=uv;gl_Position=vec4(position.xy,0.,1.);
-}
-`
-const brightPass = /* glsl */ `
-varying vec2 screen;
-uniform sampler2D image;
-uniform vec2 pixel;
-vec3 bright(vec2 v){
-  vec3 c=texture2D(image,v).rgb;
-  return c*smoothstep(.6,.963,max(max(c.r,c.g),c.b));
-}
-void main(){
-  vec2 t=pixel*2.;
-  vec3 light=bright(screen)*.214;
-  light+=(bright(screen+t)+bright(screen-t)+bright(screen+vec2(-t.x,t.y))+bright(screen+vec2(t.x,-t.y)))*.1965;
-  gl_FragColor=vec4(light,1.);
-}
-`
-// Filter bloom in the low-resolution buffer. This replaces four taps per full-screen pixel.
-const soften = /* glsl */ `
-varying vec2 screen;
-uniform sampler2D bright;
-uniform vec2 pixel;
-void main(){
-  vec2 d=pixel*vec2(5.5,4.75);
-  vec3 bloom=texture2D(bright,screen).rgb*2.;
-  bloom+=texture2D(bright,screen+d).rgb+texture2D(bright,screen-d).rgb;
-  bloom+=texture2D(bright,screen+vec2(d.x,-d.y)).rgb+texture2D(bright,screen+vec2(-d.x,d.y)).rgb;
-  gl_FragColor=vec4(bloom*.105,1.);
-}
-`
+// A single tape pass. Dropouts occur on signal loss. The fixed-security
+// view is composited in one corner without a second full-size render.
 const compose = /* glsl */ `
 varying vec2 screen;
-uniform sampler2D image, shine;
+uniform sampler2D image, surveillance;
 uniform float time, interference, fear, ar, exposure, jump, reduced;
-uniform vec2 pixel;
-float hash(vec2 p){vec3 a=fract(p.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+uniform vec2 feedSize;
+float hash(vec2 p){
+  vec3 a=fract(p.xyx*.1031);
+  a+=dot(a,a.yzx+33.33);
+  return fract((a.x+a.y)*a.z);
+}
 void main(){
   vec2 q=screen-.5;
   float r2=dot(q,q);
   vec2 uv=screen;
-  float offset=interference*(1.-.86*reduced);
-  float jitter=hash(vec2(floor(uv.y*24.),floor(time*14.)));
-  if(offset>.01)uv.x+=offset*(step(.721,jitter)*(jitter-.8)*.181+.004*sin(uv.y*151.+time*39.));
-  uv-=q*r2*jump*(1.-reduced)*.165;
+  float t=floor(time*23.);
+  float offset=interference*(1.-.92*reduced);
+  float band=hash(vec2(floor(uv.y*53.),floor(time*14.)));
+  if(offset>.01)uv.x+=offset*step(.821,band)*(band-.937)*.141;
   vec3 c=texture2D(image,uv).rgb;
-  if(offset+ar+jump>.01){
-    vec2 chroma=q*(.0015+.027*offset+.012*ar+.016*jump);
-    c.r=texture2D(image,uv+chroma).r;
-    c.b=texture2D(image,uv-chroma).b;
-  }
-  c+=texture2D(shine,uv).rgb;
-  c*=exposure;
-  c*=1.-smoothstep(.058,.56,r2)*.613;
-  c=(c-.107)*1.089+.107;
-  c+=r2*vec3(.38,-.032,.017)*(fear+jump);
-  float noise=hash(gl_FragCoord.xy+floor(time*28.));
-  c+=(noise-.5)*(.028+.31*offset);
-  c+=vec3(.02,.066,.061)*offset*step(.69,jitter);
-  if(ar>.01){
-    c=mix(c,c.brg*vec3(1.28,.48,1.71),ar*.545);
-    c+=ar*(.044+.052*sin(screen.y*533.))*vec3(.673,.162,1.);
+  c=mix(c,vec3(dot(c,vec3(.273,.608,.119))),.151+fear*.17);
+  c*=vec3(1.,1.005,.957)*exposure;
+  c=(c-.124)*1.065+.124;
+  c*=1.-smoothstep(.055,.56,r2)*(.576+.182*fear+.124*jump);
+  float grain=hash(gl_FragCoord.xy+t)-.5;
+  c+=grain*(.031+.285*offset);
+  c+=offset*step(.916,band)*.125;
+  if(ar>.001){
+    vec2 f=(screen-vec2(.969,.885))/feedSize+1.;
+    if(min(f.x,f.y)>=0. && max(f.x,f.y)<=1.){
+      float y=f.y*242.;
+      f.x+=.003*(1.-reduced)*step(.93,hash(vec2(floor(y),t)));
+      float value=dot(texture2D(surveillance,f).rgb,vec3(.294,.612,.094));
+      value=pow(max(.0,value),.84)*1.14+.019+.093*grain;
+      vec3 feed=vec3(.953,1.,.889)*value*(.936+.064*sin(y*3.14));
+      c=mix(c,feed,ar);
+    }
   }
   gl_FragColor=vec4(c,1.);
 }
 `
-export function screenPass(fragmentShader, uniforms) {
-  const scene = new T.Scene(),
-    camera = new T.Camera()
-  const mesh = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.ShaderMaterial({
-      uniforms,
-      vertexShader: screenVertex,
-      fragmentShader,
-      depthWrite: false,
-      depthTest: false,
-    })
-  )
-  mesh.frustumCulled = false
-  scene.add(mesh)
-  return renderer => renderer.render(scene, camera)
-}
+
 export function post() {
   const frame = new T.WebGLRenderTarget(2, 2)
-  const shine = new T.WebGLRenderTarget(2, 2, { depthBuffer: false })
-  const glow = new T.WebGLRenderTarget(2, 2, { depthBuffer: false })
   const uniforms = {
     image: { value: frame.texture },
-    shine: { value: shine.texture },
-    bright: { value: glow.texture },
-    pixel: { value: new T.Vector2() },
+    surveillance: { value: null },
+    feedSize: { value: new T.Vector2() },
     time: { value: 0 },
     interference: { value: 0 },
     jump: { value: 0 },
@@ -329,25 +276,30 @@ export function post() {
     ar: { value: 0 },
     reduced: { value: 0 },
   }
-  const bloom = screenPass(brightPass, uniforms)
-  const blur = screenPass(soften, uniforms)
-  const grade = screenPass(compose, uniforms)
+  const scene = new T.Scene(), camera = new T.Camera()
+  const quad = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms,
+      vertexShader: 'varying vec2 screen; void main(){screen=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader: compose,
+      depthWrite: false,
+      depthTest: false,
+    })
+  )
+  quad.frustumCulled = false
+  scene.add(quad)
   return {
     target: frame,
     uniforms,
     resize(w, h) {
       frame.setSize(w, h)
-      glow.setSize(Math.ceil(w / 5), Math.ceil(h / 5))
-      shine.setSize(glow.width, glow.height)
-      uniforms.pixel.value.set(1 / w, 1 / h)
+      const feed = Math.min(w * 0.25, h * 0.34)
+      uniforms.feedSize.value.set(feed / w, (feed * 0.75) / h)
     },
     draw(renderer) {
-      renderer.setRenderTarget(glow)
-      bloom(renderer)
-      renderer.setRenderTarget(shine)
-      blur(renderer)
       renderer.setRenderTarget(null)
-      grade(renderer)
+      renderer.render(scene, camera)
     },
   }
 }

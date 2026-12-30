@@ -119,6 +119,7 @@ test('a calm reaction makes the next attack more aggressive', () => {
 test('walking the full route without skips opens all gates and reaches the exit', () => {
   const s = new Session('visitor', defaultLayout())
   const opened = new Set()
+  const encounters = []
   s.heldKeys.add('KeyW')
   for (let i = 0; i < 4200 && !s.finished; i++) {
     if (!s.ending) {
@@ -128,12 +129,17 @@ test('walking the full route without skips opens all gates and reaches the exit'
       if (s.nearExit) s.action('KeyE')
     }
     s.tick(1 / 60)
+    if (s.ambush && s.ambush.elapsed === 0) {
+      encounters.push({ time: s.time, crawl: s.ambush.crawl, hesitant: s.ambush.hesitant })
+    }
     s.gateOpen.forEach((a, i) => {
       if (a === 1) opened.add(i)
     })
   }
   assert.equal(opened.size, 6)
   assert.ok(s.finished && s.hunter.phase > 1)
+  assert.ok(encounters[0].hesitant && encounters.some(e => e.crawl))
+  for (let i = 1; i < encounters.length; i++) assert.ok(encounters[i].time - encounters[i - 1].time >= 9.5)
   assert.equal(new Set(s.traps.filter(ob => ob.used).map(ob => ob.kind)).size, 4)
 })
 test('layouts can omit all props and still be played', () => {

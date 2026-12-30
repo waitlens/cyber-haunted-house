@@ -24,11 +24,14 @@ let animation = 0,
   drag = false,
   lastInput = 0
 let prevTime = 0
+const assets = import.meta.env.BASE_URL + 'art/'
+document.documentElement.style.setProperty('--paper', 'url("' + assets + 'paper.webp")')
+document.documentElement.style.setProperty('--photo', 'url("' + assets + 'cover.webp")')
 const menu = $('menu')
 menu.innerHTML = menuHTML()
 updateAudio(settings.sound)
 document.body.classList.toggle('reduce', settings.reduceFlash)
-document.querySelector('.sparks').innerHTML = Array.from(
+document.querySelector('.motes').innerHTML = Array.from(
   { length: 43 },
   () =>
     `<i style="--pos:${Math.random() * 96}%;--size:${0.8 + Math.random() * 2.3}px;--dur:${8 + Math.random() * 10}s;--start:-${Math.random() * 23}s"></i>`
@@ -124,7 +127,7 @@ function finished() {
   showPanel('menu')
   const ghost = role === 'ghost'
   const title = ghost ? '游客已离场' : '成功走出鬼屋'
-  const text = ghost ? '最后一扇闸门已经关闭，你的夜班结束了。' : '你跨过了出口，身后的脚步声也停了。'
+  const text = ghost ? '最后一扇木门合上了。七号楼又安静下来。' : '你跨过了出口，身后的脚步声也停了。'
   const buttons = [['主菜单', back]]
   if (testing) buttons.push(['返回编辑', () => choose('editor')])
   buttons.push(['再玩一次', () => choose(role, testing), true])
@@ -168,7 +171,7 @@ async function choose(mode, testing = false) {
   capture()
   $('loading').hidden = false
   $('loading').innerHTML =
-    `<div class="loadbox"><img src="${import.meta.env.BASE_URL}art/wordmark.png" alt="赛博鬼屋模拟器"><div class="loadtrack"><span style="width:5%" id="loadbar"></span></div><div id="loadtext">正在打开七号场馆</div></div>`
+    `<div class="loadbox"><img src="${import.meta.env.BASE_URL}art/wordmark.png" alt="赛博鬼屋模拟器"><div class="loadtrack"><span style="width:5%" id="loadbar"></span></div><div id="loadtext">正在倒带</div></div>`
   audio.play('start')
   try {
     const [{ Engine, loadModels }, { Hud }] = await Promise.all([
@@ -180,7 +183,7 @@ async function choose(mode, testing = false) {
     await loadModels((n, total) => {
       if (id !== launchId) return
       $('loadbar').style.width = (n / total) * 85 + '%'
-      $('loadtext').textContent = n === total ? '正在接通场馆电源' : `正在载入模型　${n} / ${total}`
+      $('loadtext').textContent = n === total ? '正在接通走廊灯' : `正在载入模型　${n} / ${total}`
     })
     if (id !== launchId) return
     sim = new Session(mode, layout, (e, d) => audio.play(e, d))
@@ -201,7 +204,7 @@ async function choose(mode, testing = false) {
     if (id !== launchId) return
     console.error(err)
     back()
-    modal('场馆未能打开', '请确认浏览器已启用三维图形支持，并通过本地开发服务器打开游戏。', [
+    modal('录像未能载入', '请确认浏览器已启用三维图形支持，并通过本地开发服务器打开游戏。', [
       ['返回', null, true],
     ])
   }
@@ -307,3 +310,32 @@ window.addEventListener('resize', () => {
 })
 // Read-only entry point used by the local browser playthroughs.
 export const getSession = () => sim
+
+// Dev-only recording metadata. Never return a reference to the live simulation,
+// props, renderer, or camera. Each snapshot can safely be kept across frames.
+if (import.meta.env.DEV) {
+  Object.defineProperty(window, '__house', {
+    get() {
+      if (!sim) return Object.freeze({ view })
+      const { player, visitor, time, mode, ambush, hidden, progress, route } = sim
+      const { position, rotation, fov, aspect } = engine.camera
+      return Object.freeze({
+        view, time, mode, progress, hidden, length: route.length,
+        player: Object.freeze({ ...player }),
+        visitor: Object.freeze({ ...visitor }),
+        camera: Object.freeze({
+          x: position.x, y: position.y, z: position.z,
+          pitch: rotation.x, yaw: rotation.y, roll: rotation.z, fov, aspect,
+        }),
+        frame: engine.frame,
+        doors: Object.freeze([...sim.gateOpen]),
+        ambush: ambush && Object.freeze({
+          elapsed: ambush.elapsed, crawl: ambush.crawl, source: ambush.item?.id,
+        }),
+        props: Object.freeze(sim.props.map(({ id, kind, x, z, turn, open, active, reveal }) =>
+          Object.freeze({ id, kind, x, z, turn, open, active, reveal })
+        )),
+      })
+    },
+  })
+}

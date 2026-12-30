@@ -19,6 +19,12 @@ function poseVisitor(visitor, g, t) {
   j.spine.rotation.x = 0.035 + run * 0.25 - scream * 0.288 - freeze * 0.142
   j.spine.rotation.y = swing * 0.114 + wobble
   j.face.rotation.set(-0.05 - scream * 0.311 - wobble, Math.sin(t * 1.58) * (idle ? 0.45 : 0.163), wobble)
+  const alarm = Math.max(scream, freeze)
+  const blink = clamp(1 - Math.abs((t % 3.19) - 1.36) * 12, 0, 1) * (1 - alarm)
+  j.eyes.scale.y = 1 - 0.93 * blink + 0.52 * alarm
+  j.brows.position.y = 0.109 + 0.009 * alarm
+  j.mouth.position.y = 0.018 - 0.007 * scream
+  j.mouth.scale.set(1 - 0.18 * scream, 0.73 + 0.82 * freeze + 3.51 * scream, 1)
   for (const side of ['L', 'R']) {
     const sign = side === 'L' ? -1 : 1
     j['leg' + side].rotation.x = swing * sign - (moving ? 0.147 : 0)
@@ -32,48 +38,86 @@ function poseVisitor(visitor, g, t) {
     j['forearm' + side].rotation.x = mix(phone ? -1.51 : -0.37, phone ? -1.083 : -0.876, scream) - run * 0.326
   }
 }
-function poseGhost(o, t, lunge) {
-  const j = o.joints
-  j.spine.rotation.x = 0.121 + lunge * 0.168
-  j.spine.rotation.y = Math.sin(t * 1.2) * 0.098
-  j.face.rotation.set(
-    -0.045 - 0.115 * lunge,
-    Math.sin(t * 5) * 0.125,
-    -0.24 + 0.06 * Math.sin(t * 9) + 0.29 * lunge
-  )
-  j.mandible.rotation.x = 0.12 + 0.33 * lunge + 0.11 * Math.sin(t * 33) * lunge
-  j.armL.rotation.x = -0.362 - lunge * 1.067
-  j.armL.rotation.z = -0.341 - 0.22 * lunge
-  j.armR.rotation.x = -0.262 - lunge * 1.134
-  j.armR.rotation.z = 0.275 + 0.271 * lunge
-  j.forearmL.rotation.x = -0.691 - 0.334 * lunge
-  j.forearmR.rotation.x = -0.345 - 0.544 * lunge
+
+// Hold poses for several frames. A recurring skipped beat is followed by a
+// sudden change of the head and jaw, independently of the display frame rate.
+export function poseGhost(body, time, reach = 0, crawling = false) {
+  const j = body.joints
+  const frame = Math.floor(time * 8)
+  const still = frame % 17
+  const beat = (frame - Math.max(0, still - 12)) / 8
+  const flinch = still === 0 || still === 9 ? 1 : 0
+  const twist = Math.sin(beat * 3.63)
+  const sway = Math.sin(beat * 5.63)
+  j.mandible.rotation.x = 0.037 + 0.237 * reach + 0.21 * flinch
+  if (!crawling) {
+    j.skirt.rotation.set(0, 0, 0)
+    j.knees.rotation.set(0, 0, 0)
+    j.spine.rotation.set(0.096 + reach * 0.207, twist * 0.114, 0.041 * sway)
+    j.face.rotation.set(
+      -0.038 - reach * 0.192 + 0.165 * flinch,
+      -0.097 + twist * 0.115,
+      0.259 + 0.139 * sway - 0.428 * flinch
+    )
+    for (const [s, side] of [[-1, 'L'], [1, 'R']]) {
+      j['arm' + side].rotation.set(-0.121 - reach * (1.196 + 0.09 * s), 0, s * (0.104 + 0.249 * reach))
+      j['forearm' + side].rotation.x = -0.153 - 0.326 * reach + s * 0.152 * twist
+      j['wrist' + side].rotation.set(0.112 * sway, -s * reach * Math.PI, s * 0.12)
+    }
+    return
+  }
+  const tilt = 1.52 + 0.041 * twist
+  j.skirt.rotation.x = -0.138
+  j.knees.rotation.x = 1.647
+  j.spine.rotation.set(tilt, 0, 0)
+  j.face.rotation.set(-tilt - 0.252 - 0.193 * flinch, 0.067 * twist, -0.175 + sway * 0.131)
+  // Two-link IK. The reaching palm lifts, the supporting palm rests on the
+  // tiles. Lengths and origins are those in blender/ghost.py (metres).
+  const step = Math.sin(beat * 6.9)
+  for (const [s, side] of [[-1, 'L'], [1, 'R']]) {
+    const roll = -s * 0.154
+    const forward = 0.069 - 0.116 * s * step
+    const lift = 0.047 * Math.max(0, -s * Math.cos(beat * 6.9))
+    const drop = (0.522 + 0.387 * Math.cos(tilt) - 0.051 - lift) / Math.cos(roll)
+    const d = Math.min(0.5549, Math.hypot(forward, drop))
+    const arm = 0.291, forearm = 0.264
+    const angle = Math.atan2(-forward, drop) + Math.acos((d * d + arm * arm - forearm * forearm) / (2 * arm * d))
+    const elbow = -Math.acos((d * d - arm * arm - forearm * forearm) / (2 * arm * forearm))
+    const upper = j['arm' + side], wrist = j['wrist' + side]
+    upper.rotation.set(-tilt, 0, -roll)
+    upper.rotateX(angle)
+    j['forearm' + side].rotation.x = elbow
+    wrist.rotation.set(-angle - elbow, 0, roll)
+    wrist.rotateX(-1.455)
+    wrist.rotateY(Math.PI + 0.27 * s)
+  }
+}
+
+function contact(scene) {
+  const map = canvasMap(96, 96, g => {
+    const gradient = g.createRadialGradient(48, 48, 0, 48, 48, 48)
+    gradient.addColorStop(0, '#070704ff')
+    gradient.addColorStop(1, '#07070400')
+    g.fillStyle = gradient
+    g.fillRect(0, 0, 96, 96)
+  })
+  const shadow = placard(scene, map, 1.14, 1.18, 0, 0.018, 0)
+  shadow.rotation.x = -QUARTER
+  shadow.layers.set(1)
+  return shadow
 }
 
 export class Characters {
-  constructor(scene, cam, mat, asGhost) {
+  constructor(scene, cam, mat, asGhost, frame) {
     this.asGhost = asGhost
     this.actor = model(asGhost ? 'visitor' : 'ghost', asGhost ? mat.actor : mat.monster)
-    this.holo = model('ghost', mat.holo)
-    this.holo.detail(2)
-    this.shadow = placard(
-      scene,
-      canvasMap(128, 128, g => {
-        const gradient = g.createRadialGradient(64, 64, 0, 64, 64, 64)
-        gradient.addColorStop(0, '#020308ff')
-        gradient.addColorStop(1, '#02030500')
-        g.fillStyle = gradient
-        g.fillRect(0, 0, 128, 128)
-      }),
-      1.24,
-      1.13,
-      0,
-      0.022,
-      0
-    )
-    this.shadow.rotation.x = -QUARTER
-    this.shadow.layers.set(1)
-    scene.add(this.actor, this.holo)
+    // A body for the person behind the first-person lens, seen only by CCTV.
+    this.double = model(asGhost ? 'ghost' : 'visitor', asGhost ? mat.monster : mat.actor)
+    this.double.visible = false
+    this.double.detail(2)
+    this.shadow = contact(scene)
+    this.uniforms = mat.uniforms
+    scene.add(this.actor, this.double)
     this.rig = new T.Group()
     if (asGhost) {
       this.right = model('claw', mat.held)
@@ -81,138 +125,116 @@ export class Characters {
       this.left.scale.x = -1
       this.rig.add(this.right, this.left)
     } else {
-      const phone = model('phone', mat.held),
-        grip = model('grip', mat.held)
-      this.device = phoneDisplay()
-      grip.detail(1)
-      this.panel = placard(phone, this.device.map, 0.076, 0.156, 0, 0.085, 0.01196)
-      this.panel.material.depthTest = false
-      this.panel.renderOrder = 10
+      const phone = model('phone', mat.held), grip = model('grip', mat.held)
+      this.device = phoneDisplay(phone, frame)
       this.rig.add(phone, grip)
       this.lastPhone = -1
     }
     this.rig.traverse(o => o.layers.set(2))
     cam.add(this.rig)
   }
+  surveillance(game, show) {
+    const p = game.player
+    this.double.visible = show && !game.hidden && !game.ending
+    if (!this.double.visible) return
+    if (this.asGhost) {
+      this.double.position.set(p.x, 0, p.z)
+      this.double.rotation.y = p.yaw + Math.PI
+      poseGhost(this.double, game.time, game.strike)
+    } else {
+      poseVisitor(this.double, {
+        ...p, angle: p.yaw + Math.PI, stride: game.stride, speed: game.speed, state: 'walk',
+      }, game.time)
+    }
+  }
   update(game, camera, shake, fast) {
-    const { player: p, time: t, visitor: v, ambush } = game
-    const actor = this.actor
-    this.shadow.visible = false
-    this.holo.visible = false
+    const { player: p, time: t, visitor: v } = game
+    const { actor, shadow } = this
+    shadow.visible = false
     this.rig.visible = !game.hidden
+    this.uniforms.dissolve.value = 0
     const bob = Math.sin(game.stride) * game.speed * 0.0016 * shake
-    const offset = clamp(camera.aspect / 1.71, 0.57, 1.27)
+    const offset = clamp(camera.aspect / 1.71, 0.395, 1.27)
     if (this.asGhost) {
       const forward = game.strike > 0 ? Math.sin((Math.PI * game.strike) / 0.78) : 0
-      for (const [obj, k] of [
-        [this.left, -1],
-        [this.right, 1],
-      ]) {
-        obj.rotation.order = 'YXZ'
+      const jump = Math.floor(t * 7)
+      for (const [obj, k] of [[this.left, -1], [this.right, 1]]) {
+        const jitter = Math.sin(jump * 1.43 + k) * (jump % 18 === 1 ? 0.087 : 0.013)
         obj.rotation.set(
-          1.869 + Math.sin(t * 1.853 + k) * 0.042 + forward * 0.084,
-          k * (0.293 + 0.1 * forward),
-          k * (0.347 + Math.sin(t * 1.638) * 0.039)
+          1.862 + Math.sin(t * 1.853 + k) * 0.042 + forward * 0.084 + jitter,
+          k * (0.302 + 0.18 * forward),
+          k * (0.347 + Math.sin(t * 1.638) * 0.039),
+          'YXZ'
         )
         obj.position.set(
-          k * (0.262 * offset - 0.046 * forward),
-          -0.229 + bob * k + 0.132 * forward + 0.009 * Math.sin(t * 1.768 + k),
-          -0.233 - 0.117 * forward
+          k * (0.244 * offset - 0.049 * forward),
+          -0.167 + bob * k + 0.113 * forward + 0.006 * Math.sin(t * 1.768 + k),
+          -0.274 - 0.111 * forward
         )
+        obj.detail(fast ? 1 : 0)
       }
       const d = distance(p, v)
       actor.detail(d > 8 ? 3 : d > 4 ? 2 : fast || d > 2 ? 1 : 0)
       actor.visible = d < 16
-      this.left.detail(fast ? 1 : 0)
-      this.right.detail(fast ? 1 : 0)
       poseVisitor(actor, v, t)
-      this.shadow.visible = true
-      this.shadow.position.set(v.x, 0.021, v.z)
+      shadow.visible = actor.visible
+      shadow.position.set(v.x, 0.018, v.z)
+      return
+    }
+
+    const sway = Math.cos(game.stride * 0.5) * game.speed * 0.0018 * shake
+    this.rig.position.set(
+      (0.281 - (game.focus ? 0.023 : 0)) * offset + sway,
+      -0.238 + bob + 0.002 * Math.sin(t * 2.71) - game.shock * 0.033,
+      -0.367
+    )
+    this.rig.rotation.set(-0.18 + 0.021 * shake * Math.cos(t * 1.58), -0.317 + sway, 0.086 + 0.027 * Math.sin(t * 1.98))
+    if (t - this.lastPhone > 0.097 || t <= this.lastPhone) {
+      this.lastPhone = t
+      this.device.update(game, camera.aspect, this.uniforms.exposure.value)
+    }
+    const event = game.ambush
+    const found = !event && game.hides.find(item => item.reveal > 0)
+    actor.visible = !!(event || found)
+    if (!actor.visible) return
+    actor.detail(fast ? 1 : 0)
+    const crawl = event?.crawl ?? found.kind === 'vent'
+    const age = event ? event.elapsed : 1.95 - found.reveal
+    const beat = Math.floor(age * 8) / 8
+    const fade = clamp(1 - (event ? event.duration - age : found.reveal) / 0.54, 0, 1)
+    let pos, reach = 0
+    if (found) {
+      // When a flashlight inspection succeeds, the figure stays by the opening.
+      pos = ahead(found, facing(found, p), Math.min(crawl ? 0.52 : 0.677, distance(found, p) * 0.41))
     } else {
-      const sway = Math.cos(game.stride * 0.5) * game.speed * 0.0018 * shake
-      this.rig.position.set(
-        (0.255 - (game.focus ? 0.023 : 0)) * offset + sway,
-        -0.255 + bob + 0.002 * Math.sin(t * 2.71) - game.shock * 0.053,
-        -0.362
-      )
-      this.rig.rotation.set(
-        -0.18 + 0.021 * shake * Math.cos(t * 1.58),
-        -0.329 + sway,
-        0.12 + 0.032 * Math.sin(t * 1.98)
-      )
-      if (t - this.lastPhone > 0.093 || this.lastPhone < 0) {
-        this.lastPhone = t
-        this.device.update(game)
-      }
-      actor.visible = !!ambush
-      if (ambush) {
-        actor.detail(fast ? 1 : 0)
-        const a = ambush,
-          age = a.elapsed
-        const rush = a.strategy === '突进',
-          side = a.strategy === '侧袭'
-        const rising = a.item?.kind === 'vent',
-          doll = a.item?.kind === 'doll'
-        const advance = clamp(age / (rush ? 0.243 : rising ? 0.46 : 0.354), 0, 1)
-        const fade = clamp((age - 1.074) / 0.566, 0, 1)
-        const reach = 1 - (1 - advance) ** 3,
-          lunge = reach * (1 - 0.624 * fade)
-        // Maintain the attack direction once it starts. A quick turn can dodge the close-up.
-        const yaw = a.yaw + clamp(diffAngle(p.yaw, a.yaw), -0.43, 0.43) * 0.67
-        const flank = a.flank * ((side ? 0.85 : 0.214) * (1 - reach * 0.79) + fade * 0.48)
-        const near = ahead(
-          p,
-          yaw + Math.PI + flank,
-          1.402 - 0.374 * a.strength + (rush ? -0.05 : 0) + fade * 0.516
-        )
-        const pos = between(a.origin, near, reach)
-        const crouch = rising ? -0.91 * (1 - advance) ** 2 : 0
-        actor.position.set(
-          pos.x,
-          -0.114 + crouch + clamp(p.pitch * 0.872, -0.58, 0.56) * lunge - 0.33 * fade,
-          pos.z
-        )
-        actor.rotation.y = facing(pos, p)
-        actor.scale.setScalar(0.956 + 0.047 * lunge)
-        poseGhost(actor, t, lunge)
-        const { spine, face, armL, armR } = actor.joints
-        if (doll) face.rotation.z += a.flank * (0.69 - 0.532 * clamp((age - 0.371) * 11, 0, 1))
-        if (side) {
-          spine.rotation.z = a.flank * 0.192 * lunge
-          face.rotation.z -= a.flank * 0.384
-          ;(a.flank > 0 ? armR : armL).rotation.x += 0.537 * lunge
-        } else spine.rotation.z = 0
-        actor.material.uniforms.dissolve.value = fade
-        this.shadow.visible = true
-        this.shadow.material.opacity = 1 - fade
-        this.shadow.position.set(pos.x, 0.021, pos.z)
-      }
+      const rush = event.strategy === '突进', side = event.strategy === '侧袭'
+      const step = event.hesitant
+        ? clamp((beat - 0.303) / 1.36, 0, 1)
+        : clamp(beat / (crawl ? 1.385 : rush ? 0.42 : 0.72), 0, 1)
+      reach = (1 - (1 - step) ** 2) * (1 - 0.37 * fade)
+      const yaw = event.yaw + clamp(diffAngle(p.yaw, event.yaw), -0.4, 0.4) * 0.63
+      const flank = event.flank * (side ? 0.58 : 0.21) * (1 - reach * 0.81)
+      const range = crawl ? 2.327 : event.hesitant ? 1.43 : 1.207 - 0.371 * event.strength
+      const near = ahead(p, yaw + Math.PI + flank, range + fade * 0.54)
+      pos = between(event.origin, near, reach)
     }
-    let best = Infinity
-    for (const item of game.props) {
-      if ((item.kind !== 'projector' || !item.active) && !item.reveal) continue
-      const d = distance(p, item)
-      if (d > best || d > 14) continue
-      best = d
-      const reveal = item.reveal > 0
-      const pos = reveal ? ahead(item, facing(item, p), Math.min(0.948, d * 0.46)) : item
-      this.holo.visible = true
-      this.holo.detail(d > 5 ? 3 : d > 1.54 || fast ? 2 : 1)
-      this.holo.position.set(pos.x, (reveal ? 0.087 : 0.529) + 0.07 * Math.sin(t * 3), pos.z)
-      this.holo.rotation.y = facing(pos, p) + 0.24 * Math.sin(t * 2.556)
-      const amount = reveal ? item.reveal : item.active
-      const scale = (reveal ? 0.886 : 0.856) * clamp(amount * 3.5, 0, 1)
-      this.holo.scale.set(scale * (1 + 0.086 * Math.cos(42 * t)), scale, scale)
-      poseGhost(this.holo, t, 0.432)
-    }
+    actor.position.set(pos.x, crawl ? -0.426 : 0, pos.z)
+    actor.rotation.y = facing(pos, p)
+    poseGhost(actor, t, reach, crawl)
+    if (event?.item?.kind === 'doll') actor.joints.face.rotation.z += event.flank * (0.7 - 0.493 * reach)
+    this.uniforms.dissolve.value = fade
+    shadow.visible = true
+    shadow.material.opacity = 0.91 * (1 - fade)
+    shadow.scale.y = crawl ? 2.49 : 1.18
+    shadow.rotation.order = 'YXZ'
+    shadow.rotation.y = actor.rotation.y
+    shadow.position.set(pos.x, 0.018, pos.z)
   }
   dispose() {
     this.rig.removeFromParent()
     this.shadow.material.map.dispose()
     this.shadow.material.dispose()
-    if (this.panel) {
-      this.panel.material.dispose()
-      this.device.map.dispose()
-    }
+    this.device?.material.dispose()
+    this.device?.map.dispose()
   }
 }

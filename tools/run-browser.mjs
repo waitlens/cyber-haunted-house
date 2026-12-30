@@ -9,6 +9,7 @@ await server.listen()
 try {
   process.env.GAME_URL = server.resolvedUrls.local[0]
   process.argv.splice(2, 1)
+  if (['audio', 'all'].includes(suite)) await import('../tests/audio.mjs')
   if (['editor', 'all'].includes(suite)) await import('../tests/editor.mjs')
   if (['play', 'all'].includes(suite)) await import('../tests/playthrough.mjs')
   if (suite === 'quick') await import('./quick.mjs')

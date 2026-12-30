@@ -23,6 +23,13 @@ try {
     await page.waitForSelector('#loading', { state: 'hidden' })
     assert.equal(await page.evaluate(() => document.pointerLockElement?.id), 'world')
     assert.equal(await page.evaluate(() => session().mode), role)
+    assert.equal(await page.evaluate(() => {
+      const a = window.__house, b = window.__house
+      return a.mode === session().mode && a.view === 'playing' && a.frame > 0 &&
+        [a, a.player, a.camera, a.props, a.props[0], a.doors].every(Object.isFrozen) &&
+        a.player !== b.player && a.props[0] !== session().props[0] &&
+        Object.getOwnPropertyDescriptor(window, '__house').set === undefined
+    }), true)
     await page.waitForTimeout(200)
     await shot(role)
     await page.evaluate(() => {
@@ -33,6 +40,7 @@ try {
         hides: new Set(),
         events: new Set(),
         strategies: new Set(),
+        crawled: false,
       }
       let previous
       function survey(now) {
@@ -44,7 +52,10 @@ try {
         if (g.hidden) stats.hides.add(g.byId.get(g.hidden).kind)
         for (const t of g.traps) if (t.active) stats.events.add(t.kind)
         stats.states.add(g.visitor.state)
-        if (g.ambush) stats.strategies.add(g.ambush.strategy)
+        if (g.ambush) {
+          stats.strategies.add(g.ambush.strategy)
+          stats.crawled ||= g.ambush.crawl
+        }
         requestAnimationFrame(survey)
       }
       requestAnimationFrame(survey)
@@ -60,7 +71,7 @@ try {
       await steer(page)
       await page.keyboard.down('w')
       await wait(() => session().hunter.phase >= 1)
-      await page.waitForTimeout(230)
+      await page.waitForTimeout(1090)
       await shot('ambush')
       for (const target of [15, 18, 25, 30, 39, 46, 52, 60, 68, 74]) {
         await page.waitForFunction(d => session()?.progress >= d, target, { timeout: 12500 })
@@ -94,7 +105,8 @@ try {
       await wait(() => session().visitor.immune === 0)
       await tap('4')
       await wait(() => session().visitor.state === 'freeze')
-      await shot('filter')
+      await page.waitForSelector('#feed')
+      await shot('monitor')
       await wait(() => session().visitor.immune === 0)
       await tap('3')
       await page.waitForTimeout(280)
@@ -111,13 +123,16 @@ try {
         hides: [...stats.hides],
         events: [...stats.events],
         strategies: [...stats.strategies],
+        crawled: stats.crawled,
         frames: stats.frames,
         movingFrames: t.length,
         medianMovingFps: Math.round(1000 / t[t.length >> 1]),
       }
     })
     console.log('Result', role, JSON.stringify(state))
-    if (role === 'ghost') {
+    if (role === 'visitor') {
+      assert.ok(state.crawled, 'the visitor meets a crawling figure')
+    } else {
       assert.equal(state.hides.length, 3)
       assert.ok(
         state.states.includes('scream') && state.states.includes('run') && state.states.includes('freeze')

@@ -1,14 +1,14 @@
 // Linear symbols use a shared 24 × 24 grid. Role emblems have more room for detail.
 const emblems = {
-  ghost: `<path d="M6 5l10 8 8-3 8 3L42 5l-3 13 3 6-4 10-6 4-3 5H19l-3-5-6-4-4-10 3-6z"/>
-    <path d="M16 13l-3 5-4 1m23-6 3 5 4 1M12 22l9 3-2 3-5-2zm24 0-9 3 2 3 5-2zM19 32l-5-1 5 6 3-2 2 3 2-3 3 2 5-6-5 1-5-3z"/>
-    <path d="M24 15l-2 4 2 4 2-4z" fill="currentColor"/>`,
-  visitor: `<g transform="rotate(37 23 25)"><rect x="14" y="10" width="19" height="33" rx="3"/><path d="M18 15h3m.3 23h4"/><circle cx="18.8" cy="18" r="1.3"/></g>
-    <path d="M35 5l2-3m2 7 5-2m-2 7h4"/>`,
-  editor: `<path d="M24 4L43 14 24 24 5 14zM5 14v20l19 10 19-10V14M24 24v20M14 19v20m19-20v10m-18-20 19 10M5 24l19 10M15 9l18 10m0-10L15 19"/>
-    <path d="M32 35l8-4" stroke-width="3.2"/>`,
+  // The resident behind a curtain of hair, a handset and the apartment building.
+  ghost: `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M23 3C9 3 9 15 9 23S7 38 4 44c4-2 6-7 8-12l-1 12 5-5 1 5 4-8 7-3 3 10 1-7 4 8 1-6 6 5c-4-6-4-13-4-20C39 10 34 4 23 3Zm5 6C25 15 20 27 15 29c5 9 12 8 17-2l2-5c-3-4-5-8-6-13Z"/>
+    <path d="M22 8Q20 19 12 25m13-14c-1 7-5 14-10 18M24 25q3-4 7-2-2 4-7 2Z" stroke-width="1.5"/><circle cx="27.8" cy="24.3" r="1.5" fill="currentColor" stroke="none"/> `,
+  visitor: `<g transform="rotate(18 23 25)"><rect x="11" y="7" width="22" height="37" rx="3.5"/><path d="M13 13h18M13 37h18M20 10h4m-1 30h-2"/><path d="M16 21v-3h4m7 3v-3h-3M16 29v3h4m7-3v3h-3" stroke-width="1.4"/></g>
+    <path d="M38 9l3-4m0 10 5-1M31 5l1-3"/> `,
+  editor: `<path d="M4 22 24 6l20 16M9 19v22h30V19M5 41h38M24 17v23m-9-18h18v18H15zM15 28h18M15 34h18"/><path d="M30 5h6v10M20 15h8"/> `,
 }
 const paths = {
+  tape: 'M2 5h20v14H2zM5 8h14v7H5zM8 10v3m8-3v3M5 19l2-2h10l2 2',
   arrow: 'M4 12h15m-6-6 6 6-6 6',
   chevron: 'M9 5l7 7-7 7',
   back: 'M20 12H4m7-7-7 7 7 7',
@@ -41,12 +41,15 @@ const paths = {
   locker: 'M5 3h14v18H5zM8 6h8M8 9h8M15 13v3',
   vent: 'M2 4h20v16H2zM6 8h12M6 12h12M6 16h12',
   doll: 'M9 5a3 3 0 1 0 6 0 3 3 0 0 0-6 0zM6 14v-4l6-1 6 1v4M9 10l1 5-1 7m6-12-1 5 1 7m-5-7h4',
-  projector: 'M3 18l3-3h12l3 3v3H3zM8 12 5 6m11 6 3-6M12 2l-3 4 3 4 3-4z',
+  projector: 'M6 2h12v16H6zM3 11v10h18V11M9 9l4-4m-3 8 5-5',
   tv: 'M3 7h18v13H3zM8 3l4 4 4-4m-9 9 8-2-6 6 8-2',
-  strobe: 'M6 18v-6a6 6 0 1 1 12 0v6m-14 0h16v3H4zM3 5l2 2m7-6v2m9 2-2 2',
-  scanner: 'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6M5 12q7-10 14 0-7 10-14 0zM12 11v2',
+  strobe: 'M7 3h4v18H7zM14 3h4v18h-4zM2 7l2 2m-2 6 2-2m18-6-2 2m2 6-2-2',
+  scanner: 'M2 6h14v11H2zM16 10l6-4v11l-6-4M5 3h7M5 9h3',
   cart: 'M2 4v12h20v-5H2M6 7h3m-4 9v5m14-5v5',
   altar: 'M2 5h20M5 8h14M7 8v10m10-10v10M4 18h16m-18 3h20M9 2h6m-3 10v3',
+  umbrella: 'M3 10a10 9 0 0 1 18 0H3zm9-8v18q-1 4-5 1m1-11q1-5 4-7m4 7q-1-5-4-7',
+  desk: 'M2 5h20v4H2zM5 9v12m14-12v12M5 14h14',
+  well: 'M3 7c0-5 18-5 18 0S3 12 3 7M3 7v10c0 5 18 5 18 0V7M3 12q9 6 18 0',
   bolt: 'M14 2L4 14h7l-1 8 10-13h-7z',
   pointer: 'M5 3l15 10-7 1-3 7z',
   plus: 'M4 12h16M12 4v16',

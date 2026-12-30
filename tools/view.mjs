@@ -1,5 +1,17 @@
 // Local art review camera. All screenshots use the actual renderer and authored layout.
 import { launch, url, errorsOn } from './browser.mjs'
+import { mkdir } from 'node:fs/promises'
+
+const gallery = {
+  '14': 'puppets',
+  'rise-1.35': 'crawl',
+  projector: 'mirror',
+  tv: 'television',
+  altar: 'altar',
+  well: 'well',
+}
+const forDocs = process.argv.includes('--gallery')
+if (forDocs) await mkdir('docs/stills', { recursive: true })
 const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
@@ -41,6 +53,26 @@ try {
       const [which, modifier] = tag.split('-')
       if (Number.isFinite(Number(which))) {
         place(Number(which), Number(modifier) || 0)
+      } else if (['projector','tv','well','altar','desk','umbrella','strobe','scanner'].includes(which)) {
+        const target = game.props.find(o => o.kind === which)
+        const a = target.turn * Math.PI / 2
+        const d = which === 'tv' ? 1.76 : 2.64
+        look(target.x + d * Math.sin(a), target.z + d * Math.cos(a), target.x, target.z, propTypes[which].aim)
+        if (modifier !== 'off' && propTypes[which].type === 'trap') {
+          game.trigger(target)
+          target.active -= 1.4
+          game.static = 0
+        }
+      } else if (which === 'ghostclose') {
+        look(0, 14.8, 0, 16.18, 1.48)
+        Object.assign(game.visitor, { x: 0, z: 16.18, angle: Math.PI, state: modifier ?? 'wait', timer: 0.62 })
+        if (modifier === 'blink') game.time = 1.36
+      } else if (which === 'record') {
+        place(32)
+        game.ar = 3.1
+      } else if (which === 'film') {
+        place(1.4)
+        game.lamp = false
       } else if (['locker', 'vent', 'doll'].includes(which)) {
         const target = game.hides.find(o => o.kind === which)
         game.hunter.target = target
@@ -53,10 +85,11 @@ try {
       } else if (['side', 'dolljump', 'rise', 'rush'].includes(which)) {
         const type = { side: 'locker', dolljump: 'doll', rise: 'vent', rush: 'locker' }[which]
         const target = game.hides.find(o => o.kind === type)
-        place(target.nearest.d - 1.1)
+        place(target.nearest.d - (which === 'rise' ? 2.44 : 1.1))
         game.hunter.strategy = which === 'side' ? '侧袭' : which === 'rush' ? '突进' : '伏击'
         game.ambushPlayer(target)
         target.open = 1
+        if (which === 'rise') p.pitch = -0.389
         game.ambush.elapsed = Number(modifier) || 0.534
         game.static = 0.047
         game.shock = 0.55
@@ -64,18 +97,21 @@ try {
       }
       game.refresh()
       game.gateOpen = gates.map(g => (!g.end && Math.hypot(p.x - g.x, p.z - g.z) < 3.12 ? 1 : 0))
+      game.syncDoors()
       engine.draw()
       console.log(tag, engine.renderer.info.render.triangles, engine.renderer.info.render.calls)
     }
   })
-  const tags =
+  const tags = forDocs ? Object.keys(gallery) :
     process.argv.length > 2
       ? process.argv.slice(2)
       : ['locker', 'vent', 'doll', 'side', 'dolljump', 'rise', 'rush']
   for (const tag of tags) {
     await page.evaluate(tag => photo(tag), tag)
     await page.waitForTimeout(165)
-    await page.screenshot({ path: '/tmp/inspect-' + tag + '.png' })
+    await page.screenshot(forDocs
+      ? { path: 'docs/stills/' + gallery[tag] + '.jpg', quality: 92 }
+      : { path: '/tmp/inspect-' + tag + '.png' })
   }
   if (errors.length) process.exitCode = 1
 } finally {

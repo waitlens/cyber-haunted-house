@@ -7,7 +7,11 @@ import { launch, errorsOn } from '../tools/browser.mjs'
 
 const output = resolve(process.env.SCREENSHOTS ?? 'docs/screenshots')
 await mkdir(output, { recursive: true })
-const server = await preview({ preview: { host: '127.0.0.1', port: 5255, strictPort: false }, logLevel: 'error' })
+const server = await preview({
+  base: process.env.TEST_BASE ?? '/',
+  preview: { host: '127.0.0.1', port: 5255, strictPort: false },
+  logLevel: 'error',
+})
 const site = server.resolvedUrls.local[0]
 let browser
 try {
@@ -17,8 +21,8 @@ try {
   const models = new Set()
   await page.route('**/*', route => {
     const info = new URL(route.request().url())
-    if (['http:', 'https:'].includes(info.protocol) && info.origin !== new URL(site).origin) {
-      errors.push('Unexpected external resource ' + info.origin)
+    if (['http:', 'https:'].includes(info.protocol) && !info.href.startsWith(site)) {
+      errors.push('Unexpected resource outside site base ' + info.href)
       return route.abort()
     }
     if (info.pathname.endsWith('.glb')) models.add(info.pathname)
@@ -75,10 +79,12 @@ try {
   await page.goto(site, { waitUntil: 'networkidle' })
   await wait('#play-ghost')
   assert.equal(await page.title(), '赛博鬼屋模拟器')
+  assert.equal(await page.evaluate(() => '__house' in window), false)
   await frame('menu')
   await tap('ArrowDown')
   assert.equal(await page.locator('.role.selected').getAttribute('id'), 'play-visitor')
   await click('#help')
+  await frame('help')
   for (const [i, name] of ['鬼怪', '游客', '老板'].entries()) {
     await page.locator('.tabs button').nth(i).click()
     assert.equal(await page.locator('.tabs .chosen').textContent(), name)
@@ -92,6 +98,7 @@ try {
   assert.equal(await page.locator('#audio').getAttribute('aria-pressed'), 'false')
   await click('#audio')
   await click('#prefs')
+  await frame('settings')
   await page.selectOption('select[name=quality]', 'high')
   await page.check('[name=reduceFlash]')
   await click('#dialog .primary')
@@ -107,12 +114,18 @@ try {
 
   await enter('ghost')
   await frame('ghost')
+  await tap('4')
+  await wait('#feed')
+  await page.waitForTimeout(440)
+  await frame('monitor')
+  await leave()
+  await enter('ghost')
   await tap('e')
   await wait('#slits.locker')
-  await page.waitForFunction(()=>document.getElementById('tracking').textContent.includes('出击时机'))
+  await page.waitForFunction(() => document.getElementById('tracking').textContent.includes('出击时机'))
   await frame('hidden')
   await tap('Space')
-  await page.waitForFunction(()=>document.getElementById('tracking').textContent.includes('尖叫'))
+  await page.waitForFunction(() => document.getElementById('tracking').textContent.includes('尖叫'))
   await leave()
   await enter('visitor')
   await frame('visitor')
@@ -124,10 +137,19 @@ try {
   await wait('#route-board')
   await frame('map')
   await page.keyboard.up('Tab')
+  // The initial impact lasts about 0.29 s. A locator's backoff can skip
+  // the entire pulse, so sample the visible HUD on every animation frame.
+  const impact = page.waitForFunction(() => {
+    const overlay = document.querySelector('#effect.impact')
+    return !!overlay?.getClientRects().length
+  }, null, { polling: 'raf' })
   await page.keyboard.down('w')
-  await wait('#effect.impact')
-  await page.keyboard.up('w')
-  await page.waitForTimeout(210)
+  try {
+    await impact
+  } finally {
+    await page.keyboard.up('w')
+  }
+  await page.waitForTimeout(1290)
   await frame('ambush')
   await leave()
 
@@ -138,14 +160,14 @@ try {
     [...document.querySelectorAll('.asset img')].every(e => e.complete && e.naturalWidth > 0)
   )
   await frame('editor')
-  assert.equal(await page.locator('.asset').count(), 9)
+  assert.equal(await page.locator('.asset').count(), 12)
   await leave()
-  assert.equal(models.size, 30)
+  assert.equal(models.size, 36)
   assert.deepEqual(errors, [])
   console.log(
     'Built site passed, including all ' +
       models.size +
-      ' local models, both pointer locks, Chinese help, settings and seven screenshots.'
+      ' local models, both pointer locks, Chinese help, settings and ten screenshots.'
   )
 } finally {
   await browser?.close()

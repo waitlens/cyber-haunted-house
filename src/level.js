@@ -18,22 +18,22 @@ export const box = (x, z, w, d) => ({ left: x - w / 2, right: x + w / 2, top: z 
 export const insideTile = (i, j) => PLAN[j]?.[i] === '#'
 export const onPlan = p => insideTile(Math.floor(p.x / 4 + 0.5), Math.floor(p.z / 4 + 0.5))
 export const propTypes = {
-  locker: { name: '封存柜', type: 'hide', width: 1.16, depth: 1.08, height: 2.37, aim: 1.64 },
+  locker: { name: '旧木柜', type: 'hide', width: 1.16, depth: 1.08, height: 2.37, aim: 1.64 },
   vent: { name: '通风口', type: 'hide', width: 1.49, depth: 1.02, height: 1.27, aim: 0.66 },
-  doll: { name: '寄身假人', type: 'hide', width: 0.8, depth: 0.8, height: 1.9, aim: 1.49 },
+  doll: { name: '纸扎人', type: 'hide', width: 0.8, depth: 0.8, height: 1.9, aim: 1.49 },
   projector: {
-    name: '全息投影',
+    name: '镜中影',
     type: 'trap',
     width: 0.94,
     depth: 0.94,
-    height: 0.51,
-    aim: 0.47,
+    height: 2.02,
+    aim: 1.15,
     key: '1',
     time: 4,
     cooldown: 9,
   },
   tv: {
-    name: '故障电视',
+    name: '雪花电视',
     type: 'trap',
     width: 1.23,
     depth: 0.93,
@@ -44,7 +44,7 @@ export const propTypes = {
     cooldown: 8,
   },
   strobe: {
-    name: '频闪警灯',
+    name: '闪烁灯管',
     type: 'trap',
     width: 0.61,
     depth: 0.61,
@@ -55,7 +55,7 @@ export const propTypes = {
     cooldown: 10,
   },
   scanner: {
-    name: '幻视滤镜',
+    name: '监控机',
     type: 'trap',
     width: 0.79,
     depth: 0.66,
@@ -66,19 +66,22 @@ export const propTypes = {
     cooldown: 12,
   },
   cart: { name: '转运床', type: 'scene', width: 2.09, depth: 0.9, height: 1.15, aim: 1 },
-  altar: { name: '回魂祭台', type: 'scene', width: 1.66, depth: 0.76, height: 2.47, aim: 1.56 },
+  altar: { name: '供桌香炉', type: 'scene', width: 1.66, depth: 0.76, height: 2.47, aim: 1.56 },
+  well: { name: '封井', type: 'scene', width: 1.44, depth: 1.44, height: 1.26, aim: 0.8 },
+  umbrella: { name: '油纸伞', type: 'scene', width: 1.14, depth: 1.21, height: 0.9, aim: 0.56 },
+  desk: { name: '旧课桌', type: 'scene', width: 1.11, depth: 1.04, height: 0.94, aim: 0.78 },
 }
 export const TRAPS = Object.keys(propTypes).filter(k => propTypes[k].type === 'trap')
 export const isHide = item => propTypes[item.kind].type === 'hide'
 export const isTrap = item => propTypes[item.kind].type === 'trap'
 
 export const gates = [
-  { x: 0, z: 21.92, turn: 2, title: '入 场', end: 'start' },
-  { x: 0, z: 10, turn: 0, title: '人 偶 间' },
-  { x: 10, z: 4, turn: 3, title: '试 映 厅' },
+  { x: 0, z: 21.92, turn: 2, title: '七 号 楼', end: 'start' },
+  { x: 0, z: 10, turn: 0, title: '纸 人 房' },
+  { x: 10, z: 4, turn: 3, title: '录 像 室' },
   { x: 16, z: 14, turn: 2, title: '回 魂 堂' },
-  { x: 26, z: 16, turn: 3, title: '归 途' },
-  { x: 32, z: 10, turn: 0, title: '离 场 廊' },
+  { x: 26, z: 16, turn: 3, title: '井 庭' },
+  { x: 32, z: 10, turn: 0, title: '东 廊' },
   { x: 32, z: -1.92, turn: 0, title: '出 口', end: 'exit' },
 ]
 // Keep the opening free when placing props. Only the moving leaves block a player.
@@ -104,7 +107,7 @@ export function gateLeaves(open) {
   })
   return panels
 }
-export const zones = ['入场廊', '人偶间', '试映厅', '回魂堂', '归途', '离场廊']
+export const zones = ['西廊', '纸人房', '录像室', '回魂堂', '井庭', '东廊']
 export function zone(p) {
   if (p.x < 10) return zones[p.z > 10 ? 0 : 1]
   if (p.x < 26) return zones[p.z < 14 ? 2 : 3]
@@ -150,9 +153,9 @@ export function boundsOf(item) {
 }
 export function defaultLayout() {
   const props = [
-    ['projector', 1.23, 18.05, 3],
+    ['projector', 1.23, 18.05, 0],
     ['locker', -1.21, 15.4, 1],
-    ['tv', 1.26, 12.31, 3],
+    ['tv', 1.16, 12.31, 0],
     ['vent', -1.24, 7.67, 1],
     ['strobe', 1.37, 6.67, 3],
     ['doll', -1.34, 2.05, 1],
@@ -162,7 +165,7 @@ export function defaultLayout() {
     ['doll', 7.26, 2.76, 0],
     ['tv', 12.21, 2.72, 0],
     ['locker', 10.84, 6.71, 1],
-    ['cart', 13.19, 9.27, 2],
+    ['desk', 13.19, 9.12, 2],
     ['projector', 17.17, 4.93, 3],
     ['doll', 16.91, 2.81, 3],
     ['vent', 17.23, 9.26, 3],
@@ -171,11 +174,11 @@ export function defaultLayout() {
     ['altar', 14.79, 17.52, 1],
     ['doll', 16.46, 20.96, 2],
     ['locker', 19.83, 15, 0],
-    ['tv', 21.03, 21.04, 2],
+    ['umbrella', 21.03, 21.02, 2],
     ['projector', 24.06, 17.23, 2],
     ['vent', 28.04, 14.78, 0],
     ['scanner', 26.83, 19.63, 1],
-    ['cart', 29.3, 21.14, 2],
+    ['well', 30.02, 15.37, 0],
     ['doll', 32.83, 18.55, 2],
     ['strobe', 33.31, 12.24, 3],
     ['locker', 30.77, 7.46, 1],

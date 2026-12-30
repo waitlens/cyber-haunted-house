@@ -215,6 +215,7 @@ export function validLayout(layout) {
   for (const p of layout.props) {
     if (
       !finite(p) ||
+      typeof p.kind !== 'string' ||
       !Object.hasOwn(propTypes, p.kind) ||
       !Number.isSafeInteger(p.id) ||
       p.id <= 0 ||

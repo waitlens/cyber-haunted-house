@@ -5,17 +5,36 @@ try {
   const errors = errorsOn(page)
   await page.goto(url)
   await page.waitForSelector('#play-ghost')
-  for (const [width, height] of [
+  const sizes = [
     [1440, 900],
     [1280, 720],
     [1024, 768],
+    [800, 600],
     [2560, 1080],
     [390, 844],
-  ]) {
+  ]
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(120)
     await page.screenshot({ path: `/tmp/menu-${width}.png` })
+  }
+  await page.click('#play-editor')
+  await page.waitForSelector('#plan')
+  await page.waitForFunction(() => [...document.querySelectorAll('.asset img')].every(e => e.complete))
+  await page.mouse.move(0, 0)
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await page.waitForTimeout(180)
+    const overflow = await page.evaluate(() => {
+      const find = selector => document.querySelector(selector)
+      return ['.palette', '.edit-head', '.map-tools', '.workspace', '.inspect'].map(selector => {
+        const e = find(selector)
+        return [selector, e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]
+      }).filter(([,x,y]) => x > 1 || y > 1)
+    })
+    if (overflow.length) console.log(width, height, 'Scrollable regions', overflow)
+    await page.screenshot({ path: `/tmp/plan-${width}.png` })
   }
   if (errors.length) process.exitCode = 1
 } finally {

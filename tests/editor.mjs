@@ -1,7 +1,9 @@
 import { attachDriver, steer } from './driver.mjs'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { launch, errorsOn, url } from '../tools/browser.mjs'
 import { fitPlan } from '../src/blueprint.js'
+import { defaultLayout } from '../src/level.js'
 import { STORE, validLayout } from '../src/route.js'
 const browser = await launch()
 try {
@@ -34,7 +36,7 @@ try {
   }
   await click('[data-kind="strobe"]')
   await pick(0, 10)
-  assert.match(await page.locator('#toast').textContent(), /闸门/)
+  assert.match(await page.locator('#toast').textContent(), /推拉门/)
   await pick(1.45, 19.55)
   await click('[data-kind="strobe"]')
   await pick(-1.45, 19.55)
@@ -48,7 +50,7 @@ try {
   assert.ok(await page.isDisabled('#try'))
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
   assert.equal(await page.locator('#state-text').textContent(), '默认布局')
-  for (const kind of ['locker', 'doll', 'vent', 'tv', 'projector', 'strobe', 'scanner', 'altar', 'cart']) {
+  for (const kind of ['locker', 'doll', 'vent', 'tv', 'projector', 'strobe', 'scanner', 'altar', 'well', 'umbrella', 'desk', 'cart']) {
     await click('[data-kind="' + kind + '"]')
     await pick(2.94, 0.61)
     assert.equal(await page.isEnabled('#rotate'), true, kind)
@@ -156,6 +158,26 @@ try {
   }
   await page.keyboard.press('Escape')
   await page.waitForSelector('#menu')
+  // Run against the untouched V1 layout, including the original mirror
+  // orientation, then verify that damaged storage falls back without writes.
+  const v1 = await readFile(new URL('./fixtures/layout-v1.json', import.meta.url), 'utf8')
+  for (const [source, expected] of [[v1, JSON.parse(v1)], ['{broken', defaultLayout()]]) {
+    await page.evaluate(([key, text]) => localStorage.setItem(key, text), [STORE, source])
+    await page.reload()
+    await enter()
+    assert.equal(await page.locator('#state-text').textContent(), source === v1 ? '已保存' : '默认布局')
+    await click('#try')
+    await click('[data-play="visitor"]')
+    await page.waitForFunction(() => window.__house?.view === 'playing')
+    const props = await page.evaluate(() =>
+      window.__house.props.map(({ id, kind, turn, x, z }) => ({ id, kind, turn, x, z }))
+    )
+    assert.deepEqual(props, expected.props)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('#menu')
+    assert.equal(await page.evaluate(k => localStorage.getItem(k), STORE), source)
+  }
+  console.log('Original V1 save and corrupt save fallback passed')
   assert.deepEqual(errors, [])
   console.log('Editor, local storage, map & both test roles passed')
 } finally {

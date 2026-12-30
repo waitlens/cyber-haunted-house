@@ -2,6 +2,7 @@ import * as T from 'three'
 import { $, key } from './ui.js'
 import { icon } from './icons.js'
 import { clamp, distance, propTypes, TRAPS, zone } from './level.js'
+import { timecode } from './render/displays.js'
 import { reactions } from './simulation.js'
 import { drawPlan, fitPlan } from './blueprint.js'
 import './hud.css'
@@ -20,6 +21,8 @@ export class Hud {
     this.hud.className = ghost ? 'as-ghost' : 'as-visitor'
     this.hud.innerHTML = `
       <div id="slits" hidden></div><div id="effect"></div>
+      <div class="record"><i></i> REC <time id="counter">00:00:00</time><span class="battery"></span></div>
+      <div id="feed" hidden><span>监控　07</span></div>
       <div class="status">
         <div class="chapter">${icon(ghost ? 'ghost' : 'visitor', 33)}<strong>${ghost ? '鬼怪' : '游客'}</strong><i></i><b id="zone"></b></div>
         <div id="objective"></div>
@@ -39,9 +42,9 @@ export class Hud {
           : `<div class="corner-hint"><div>${key('F')} 开关手电</div><div>${key('按住右键')} 聚光扫描</div></div>`
       }
       <div id="route-board" hidden>
-        <div class="board-title">${icon('map')} 七号场馆 <i></i> 游览路线</div>
+        <div class="board-title">${icon('map')} 槐荫公寓 · 七号楼 <i></i> 游览路线</div>
         <canvas id="radar"></canvas>
-        <div class="board-note">三角标指示当前位置与朝向${ghost ? '　·　黄色圆点为游客' : ''}　·　松开 Tab 收起</div>
+        <div class="board-note">三角标指示当前位置与朝向${ghost ? '　·　赭色圆点为游客' : ''}　·　松开 Tab 收起</div>
       </div>
       <div id="fadeout"></div>`
     this.vec = new T.Vector3()
@@ -101,7 +104,7 @@ export class Hud {
         )
       }
     } else {
-      objective = sim.nearExit ? '已抵达出口' : sim.guidance ? '沿青色箭头找到出口' : '找到出口，按 M 显示引导'
+      objective = sim.nearExit ? '已抵达出口' : sim.guidance ? '沿粉笔箭头找到出口' : '找到出口，按 M 显示引导'
       if (sim.progress < 9 && !sim.hunter.inspections && sim.hunter.target?.rustled && !sim.ambush) {
         objective = '向异响处持续照射可阻止伏击'
       }
@@ -116,7 +119,10 @@ export class Hud {
     $('message').hidden = !sim.noticeLeft || !!sim.ending
     $('message').className = sim.noticeType
     update($('message'), sim.notice)
-    $('effect').className = (sim.ar ? 'vision ' : '') + (sim.shock > 0.35 ? 'impact' : '')
+    update($('counter'), timecode(sim.time))
+    $('feed').hidden = !sim.ar
+    $('feed').style.opacity = String(clamp(sim.ar, 0, 1))
+    $('effect').className = sim.shock > 0.35 ? 'impact' : ''
     $('fadeout').style.opacity = String(clamp((sim.ending - 0.65) / 0.81, 0, 1))
     $('capture').hidden = !!document.pointerLockElement || !!sim.ending
     const board = $('route-board')

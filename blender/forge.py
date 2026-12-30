@@ -2,7 +2,6 @@
 from math import *
 import os, sys, random
 from pathlib import Path
-from collections import defaultdict
 from contextlib import contextmanager
 import bpy
 from mathutils import Vector as V, Matrix, Euler
@@ -22,7 +21,9 @@ def rad(a): return a*pi/180
 def color(h):
     if not isinstance(h, str): return h
     return tuple(((int(h[i:i+2],16)/255. + .055)/1.055)**2.4 for i in (0,2,4))
-def material(name, h, rough=.49, metal=.24, emit=0, glow=None):
+def material(name, h, rough=.63, metal=.025, emit=0, glow=None, tex=None):
+    if name in mats: return mats[name]
+    textures[name]=tex
     m=bpy.data.materials.new(name)
     if not m.use_nodes: m.use_nodes=True
     bs=m.node_tree.nodes.get("Principled BSDF")
@@ -36,25 +37,43 @@ def material(name, h, rough=.49, metal=.24, emit=0, glow=None):
     return m
 
 def init(seed=71):
-    global nodes, parts, active, font, mats, basis
+    global nodes, parts, active, font, mats, basis, textures
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    nodes={}; parts={}; mats={}; active='body'; font=None
+    nodes={}; parts={}; mats={}; textures={}; active='body'; font=None
     basis=Matrix.Identity(4)
     random.seed(seed)
-    # Author all surfaces in sRGB.
-    for p in [
-      ('void','080b12',.8,.02),('coal','171b23',.6,.18),('rubber','24252d',.74,.08),
-      ('gun','303744',.4,.65),('edge','606777',.31,.7),('alloy','969da8',.28,.79),
-      ('mirror','b2b3ba',.19,.86),('enamel','a7b3b4',.45,.28),('mist','637789',.43,.45),
-      ('ceramic','d0cdc2',.38,.17),('porcelain','e4ded4',.28,.07),
-      ('danger','ce253d',.43,.25),('oxide','802136',.49,.27),('wine','401523',.4,.23),
-      ('stain','46101d',.23,.19),('brass','cb855a',.36,.63),('caution','f3a049',.46,.31),
-      ('ocean','287586',.48,.4),('blue','274257',.46,.45),('silverblue','536679',.43,.52),
-      ('red','f6153c',.23,.1,5.8),('crimson','e20b26',.31,.15,2.4),
-      ('laser','ff756e',.24,.16,12,'ff262b'),('ice','29e3f3',.24,.17,4),
-      ('aqua','1aafcd',.28,.15,2),('white','d4f3ff',.28,.17,4.8),
-      ('purple','b471fa',.23,.17,3.5),('gold','ff9836',.37,.12,3.4)
-    ]: material(*p)
+    # Pigments recur across rooms. Only the bulbs, candle flames and CRTs emit light.
+    for name, tint, tex in [
+        ('void','0e0e0c',None),('coal','24231e',None),('rubber','34342e',None),
+        ('plaster','d2cdb4','plaster'),('dado','6d816e','plaster'),('chalk','e4dfc9','paper'),
+        ('concrete','a9a087','masonry'),('slate','585c50','masonry'),('basalt','34352f','masonry'),
+        ('moss','565838','masonry'),('tile','a8a791','stone'),('tilePale','b9b694','stone'),
+        ('tileDark','898b76','stone'),('stone','b3af9b','masonry'),('grout','484737','masonry'),
+        ('elm','966740','timber'),('tea','75482e','timber'),('cedar','573725','boards'),
+        ('walnut','43291b','boards'),('bark','31251c','timber'),('lacquer','74392a','boards'),
+        ('oldPaint','877359','timber'),('teak','ac8655','boards'),('pith','c6a570','timber'),
+        ('ink','1f1b16','paper'),('ochre','b19054','paper'),('paper','e2cf9a','paper'),
+        ('rice','e0d8c0','paper'),('saffron','e8b84c','paper'),('cinnabar','971f14','paper'),
+        ('dried','562619','paper'),('thread','9c2119','cloth'),('rouge','9b2920','cloth'),
+        ('linen','dad3bc','cloth'),('cotton','e4e2d3','cloth'),('wine','571913','cloth'),
+        ('teaDust','ac9765','cloth'),('weave','b1a085','cloth'),('soot','342f29','cloth')
+    ]: material(name,tint,tex=tex)
+    for name,tint,rough,metal,tex in [
+        ('iron','37342b',.45,.49,'rust'),('steel','878672',.36,.62,'rust'),
+        ('tin','b2b29e',.38,.53,'rust'),('patina','50715f',.49,.32,'rust'),
+        ('rust','804429',.76,.28,'rust'),('enamel','d2d2b8',.44,.11,'rust'),
+        ('jade','7e907a',.42,.11,'rust'),('brass','b48b4f',.34,.66,'rust'),
+        ('gold','bd9459',.39,.32,None),('bronze','84643b',.45,.58,'rust'),
+        ('ceramic','c2baa0',.31,.06,'paper'),('porcelain','f0e8cf',.24,.04,'paper'),
+        ('glass','827f66',.24,.25,'glass'),('mirror','798076',.17,.86,'glass'),
+        ('lens','293432',.16,.57,None),('bakelite','503c2e',.37,.11,None),
+        ('wax','b43324',.42,.02,'cloth'),('water','273029',.1,.6,None)
+    ]: material(name,tint,rough,metal,tex=tex)
+    for name,tint,strength in [
+        ('fluorescent','f3ffd4',3.6),('oldTube','ffedb8',1.7),('wick','ffba59',5.2),
+        ('ember','f45d32',1.9),('viewfinder','b4b6a9',.45),('opal','cfdfb8',.42),
+        ('glowPaper','efc78b',.85),('screen','565f54',.24),('daybreak','ebecda',2.1)
+    ]: material(name,tint,.38,.03,strength,tex='glass' if name in ('opal','screen') else None)
     node('body',(0,0,0),None)
 
 def node(name, pos, parent='body'):
@@ -130,7 +149,7 @@ def box(m,c,size,b=0,rot=None):
     mesh(m,vs,fs)
 
 def panel(m,outline,y,depth):
-    """Extruded x,z outline for armour plates."""
+    """Extrude a silhouette drawn in the XZ plane."""
     poly=list(outline)
     if sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(poly,poly[1:]+poly[:1]))<0: poly.reverse()
     bridge(m,[[(x,y+k*depth/2,z) for x,z in poly] for k in (1,-1)],smooth=False)
@@ -191,7 +210,7 @@ def cable(m,ps,r,n=7,steps=3):
 
 def label(m,text,c,height,depth=.002,rot=(pi/2,0,0),space=1):
     global font
-    if font is None: font=bpy.data.fonts.load('/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc')
+    if font is None: font=bpy.data.fonts.load('/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc')
     cr=bpy.data.curves.new('Text',type='FONT'); cr.body=text; cr.align_x='CENTER'; cr.align_y='CENTER'
     cr.font=font; cr.size=height*2.03; cr.space_character=space; cr.resolution_u=2; cr.extrude=depth*.5
     ob=bpy.data.objects.new('Text',cr); bpy.context.collection.objects.link(ob)
@@ -202,6 +221,65 @@ def label(m,text,c,height,depth=.002,rot=(pi/2,0,0),space=1):
         mesh(m,[v.co for v in geo.vertices],[tuple(p.vertices) for p in geo.polygons])
     tmp.to_mesh_clear()
     bpy.data.objects.remove(ob, do_unlink=True); bpy.data.curves.remove(cr)
+
+ATLAS = {
+    # x, y from the image top in 512px units, span, real size of swatch (m)
+    'plaster': (0,0,2,4,3.6), 'masonry': (2,0,2,4,3.6),
+    'timber': (0,2,1,1.16,2.52), 'boards': (1,2,1,1.29,2.37),
+    'rust': (2,2,1,1.34,1.53), 'glass': (3,2,1,1.97,2.24),
+    'stone': (0,3,1,1.6,1.6), 'cloth': (1,3,1,1,1.86),
+    'paper': (2,3,1,.826,.859), 'hemp': (3,3,1,.7,1.09)
+}
+
+def unwrap(geo,vertices,faces,swatches):
+    """Box-project along the dominant face normal. Keep each face inside one swatch."""
+    uv=[]
+    for face,poly,m in zip(faces,geo.polygons,swatches):
+        tex=textures[m]
+        if not tex:
+            uv.extend([0.,1.]*len(face))
+            continue
+        l,t,size,w,h=ATLAS[tex]
+        a,b,c=map(abs,poly.normal)
+        i,j=(0,1) if c>max(a,b) else (1 if a>b else 0,2)
+        row=[(vertices[k][i],vertices[k][j]) for k in face]
+        u,v=zip(*row)
+        if tex in ('boards','timber') and max(u)-min(u)>max(v)-min(v):
+            u,v=v,u
+        def fit(vals,period,base):
+            start,end=min(vals),max(vals)
+            span=max(period,end-start)
+            # Stay in the original box when possible so adjacent pieces meet.
+            offset=min(start,max(end-span,base+floor(((start+end)*.5-base)/span)*span))
+            return [(p-offset)/span for p in vals]
+        uu=fit(u,w,-w/2)
+        vv=fit(v,h,0 if j==2 else -h/2)
+        for su,sv in zip(uu,vv):
+            uv.extend(((l+size*(.006+.988*su))*.25,1-(t+size*(.994-.988*sv))*.25))
+    geo.uv_layers.new(name='Atlas').data.foreach_set('uv',uv)
+
+def dress_materials():
+    """Apply the same ageing used in the game after export, without duplicating
+    the two-megabyte texture in every model. Also add fine relief for Cycles."""
+    image=bpy.data.images.load(str(ROOT/'public/art/surfaces.webp'),check_existing=True)
+    for name,mat in mats.items():
+        tex=textures[name]
+        if not tex: continue
+        t=mat.node_tree
+        base=t.nodes.get('Principled BSDF')
+        shade=t.nodes.new('ShaderNodeTexImage')
+        shade.image=image
+        product=t.nodes.new('ShaderNodeMixRGB')
+        product.blend_type='MULTIPLY'
+        product.inputs[0].default_value=1
+        product.inputs[1].default_value=(*[c*1.42 for c in mat.diffuse_color[:3]],1)
+        t.links.new(shade.outputs[0],product.inputs[2])
+        t.links.new(product.outputs[0],base.inputs['Base Color'])
+        bump=t.nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value=.36
+        bump.inputs['Distance'].default_value=.006 if tex in ('masonry','plaster') else .0013
+        t.links.new(shade.outputs[0],bump.inputs['Height'])
+        t.links.new(bump.outputs['Normal'],base.inputs['Normal'])
 
 def build(prefix=''):
     objects={}
@@ -217,6 +295,7 @@ def build(prefix=''):
             geo.polygons.foreach_set('material_index',[ids[k] for k in a])
             geo.polygons.foreach_set('use_smooth',s)
             geo.update()
+            unwrap(geo,v,f,a)
         obj=bpy.data.objects.new(prefix+name,geo)
         bpy.context.collection.objects.link(obj)
         if parent:
@@ -229,7 +308,7 @@ def build(prefix=''):
 def export(name):
     bpy.ops.export_scene.gltf(filepath=str(MODELS/(name+'.glb')),export_format='GLB',
           export_animations=False,export_cameras=False,export_lights=False,
-          export_tangents=False,export_texcoords=False,export_yup=True,export_materials='EXPORT')
+          export_tangents=False,export_texcoords=True,export_yup=True,export_materials='EXPORT')
 
 def lamp(c,aim,tint,power,size=1,kind='AREA',width=None):
     data=bpy.data.lights.new('Studio',kind)
@@ -249,7 +328,7 @@ def camera(c,aim,lens=50,roll=0):
     obj.rotation_euler.rotate_axis('Z',roll)
     bpy.context.scene.camera=obj
     return cam
-def studio(w,h,samples=12,back='222238',power=.55):
+def studio(w,h,samples=12,back='393c30',power=.55):
     sc=bpy.context.scene
     sc.render.engine='CYCLES'; sc.cycles.device='CPU'
     sc.cycles.samples=samples; sc.cycles.use_denoising=True
@@ -267,26 +346,34 @@ def render(path):
     bpy.context.scene.render.filepath=str(path)
     bpy.ops.render.render(write_still=True)
 def preview(name,view):
-    # Place camera and lights relative to this particular model.
     c,aim,*extra=view
     scale=(V(aim)-V(c)).length/4
     lens=extra[0] if extra else 52
     fast='--quick' in args
-    sc=studio(400 if fast else 720,400 if fast else 720,4 if fast else 12,'292c42',.65)
+    sc=studio(400 if fast else 720,400 if fast else 720,4 if fast else 12,'434739',.56)
     camera(c,aim,lens)
-    base=bpy.data.materials.new('Backdrop');base.use_nodes=True
-    bs=base.node_tree.nodes.get('Principled BSDF')
-    bs.inputs['Base Color'].default_value=(*color('151a27'),1); bs.inputs['Roughness'].default_value=.68
-    bpy.ops.mesh.primitive_plane_add(size=300,location=(0,0,{'grip':-.41,'claw':-.5,'ceiling':-30,'tube':-1.116,'sign':-1.207,'lamp':-30,'cables':-30}.get(name,-.014)))
-    bpy.context.object.data.materials.append(base)
+    dress_materials()
+    base=material('Backdrop','464338',.84,0)
+    # A shallow cyclorama behind the turntable avoids a hard horizon.
+    floor={'floor':-.17,'monitor':-.24,'window':-1.09,'notice':-.76,'grip':-.44,'claw':-.29,'ceiling':-8,'tube':-.47,'sign':-.87,
+           'lamp':-3.2,'cables':-3.3,'puppet':-.5,'prayers':-.8,'lantern':-.32}.get(name,-.009)
+    back=V((aim[0]-c[0],aim[1]-c[1],0)).normalized()
+    side=back.cross(Z)
+    rows=[(-24,floor),(3,floor)] + [(3+2*sin(i*pi/24),floor+2-2*cos(i*pi/24)) for i in range(1,13)] + [(5,30)]
+    pts=[V((aim[0],aim[1],z))+back*d*scale+side*k*24 for d,z in rows for k in (-1,1)]
+    geo=bpy.data.meshes.new('Sweep')
+    geo.from_pydata(pts,[],[(i,i+1,i+3,i+2) for i in range(0,len(pts)-2,2)])
+    geo.materials.append(base)
+    for p in geo.polygons: p.use_smooth=True
+    bpy.context.collection.objects.link(bpy.data.objects.new('Sweep',geo))
     t=V(aim)
-    def key(p,col,pow,size): lamp(t+V(p)*scale,t,col,pow*scale**2,size*scale)
-    key((-2,-2.7,3.5),'c1e4ff',255,2.7)
-    key((1.5,-3,1),'d3e0fa',65,2)
-    key((2.1,.85,1.7),'ff194a',425,1.8)
-    key((-2.1,1.65,.45),'2ef5ff',356,1.6)
-    key((0,3,4.1),'617dbc',185,2)
-    if name in ('ceiling','lamp','cables'): key((-1.,-1.9,-3.5),'cae1ff',360,2.2)
+    def key(p,col,power,size): lamp(t+V(p)*scale,t,col,power*scale**2,size*scale)
+    key((-2.15,-2.32,3.57),'fff1d4',356,2.38)
+    key((1.5,-3,.78),'dfe8d3',94,2.72)
+    key((2.14,.84,1.75),'ebc398',381,1.63)
+    key((-1.62,1.64,1.44),'c7dec1',261,1.48)
+    key((0,2.92,4.1),'c6c1a8',164,2)
+    if name in ('ceiling','lamp','cables'): key((-1.,-1.9,-3.5),'edf1dd',360,2.2)
     render(PREV/(name+'.png'))
 
 def run(spec):

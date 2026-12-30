@@ -176,7 +176,7 @@ export class Session {
         this.end()
       } else if (this.scan) {
         this.notify('用手电持续照射，按住右键可加快扫描', 1.8)
-      } else this.notify('沿青色箭头前进，闸门会自动开启', 1.7)
+      } else this.notify('沿地面箭头前进，木门会自动滑开', 1.7)
       return
     }
     if (!this.asGhost) {
@@ -202,7 +202,7 @@ export class Session {
     if (code.startsWith('Digit') && TRAPS[Number(code.slice(5)) - 1]) {
       const kind = TRAPS[Number(code.slice(5)) - 1]
       const item = this.remote(kind)
-      if (!item) this.notify('场馆中没有这种机关')
+      if (!item) this.notify('楼里没有这种机关')
       else this.trigger(item)
     }
   }
@@ -223,14 +223,14 @@ export class Session {
   trigger(obj) {
     const def = propTypes[obj.kind]
     if (obj.cool > 0) {
-      if (this.asGhost) this.notify('装置正在复位', 1.1)
+      if (this.asGhost) this.notify('机关正在复位', 1.1)
       return
     }
     obj.active = def.time
     obj.cool = def.cooldown
     obj.alerted = false
     this.play(obj.kind, this.localSound(obj))
-    if (obj.kind === 'tv') this.static = 0.83
+    if (obj.kind === 'tv') this.static = 0.26
     if (obj.kind === 'strobe') this.flicker = def.time
     if (obj.kind === 'scanner') this.ar = def.time
     if (this.asGhost) this.notify('已启动 · ' + def.name, 1.3)
@@ -489,8 +489,16 @@ export class Session {
     const p = this.player
     // A positive world yaw turns the view left. If the visitor keeps checking left, emerge on the right.
     const flank = ai.side > 0.12 ? 1 : ai.side < -0.12 ? -1 : -item?.nearest.side || (ai.phase % 2 ? 1 : -1)
+    // After a quiet stretch she can drop to the floor instead of always lunging upright.
+    const crawl = item?.kind === 'vent' || (ai.phase % 2 === 0 && item?.kind !== 'doll')
+    // The first cabinet opens slowly. Leave a beat for the eye behind the slats
+    // and keep the figure at arm's length before the later, closer encounters.
+    const hesitant = ai.phase === 1 && item?.kind === 'locker' && ai.strategy === '伏击'
     this.ambush = {
       elapsed: 0,
+      crawl,
+      hesitant,
+      duration: crawl ? 2.85 : hesitant ? 2.63 : 2.06,
       item,
       strength,
       flank,
@@ -498,16 +506,15 @@ export class Session {
       yaw: p.yaw,
       origin: item ? { x: item.x, z: item.z } : ahead(p, p.yaw + Math.PI, 3),
     }
-    this.shock = 1
-    this.static = 1
-    this.fear = 0.87
+    this.shock = hesitant ? 0.57 : 1
+    this.static = hesitant ? 0.086 : 0.32
+    this.fear = hesitant ? 0.59 : 0.87
     ai.reactTime = 2.47
     ai.turn = 0
     ai.retreat = 0
-    ai.nextAt = this.time + 3.6
-    this.play('attack', { strength, pan: ai.strategy === '侧袭' ? -0.68 * flank : 0 })
+    ai.nextAt = this.time + 9.5 + (1 - ai.calm) * 3.5
+    this.play(hesitant ? 'emerge' : 'attack', { strength, pan: ai.strategy === '侧袭' ? -0.68 * flank : 0 })
     if (strength > 0.815) this.flicker = 1.7
-    if (ai.strategy === '侧袭') this.ar = 1.62
   }
   updateHunter(dt) {
     const ai = this.hunter,
@@ -527,7 +534,7 @@ export class Session {
     if (this.ambush) {
       this.ambush.elapsed += dt
       this.shock = decay(this.shock, dt * 0.764)
-      if (this.ambush.elapsed > 1.64) this.ambush = null
+      if (this.ambush.elapsed > this.ambush.duration) this.ambush = null
     }
     this.scanTarget(dt)
     if (!ai.target && this.time > ai.nextAt && !this.ambush) this.chooseHide()
@@ -689,7 +696,8 @@ export class Session {
       t.opening = decay(t.opening, dt)
       t.active = decay(t.active, dt)
       t.cool = decay(t.cool, dt)
-      t.open = clamp(t.open + (t.opening > 0 ? dt * 5.28 : -dt * 2.71), 0, 1)
+      const openSpeed = this.ambush?.hesitant && this.ambush.item === t ? 1.96 : 5.28
+      t.open = clamp(t.open + (t.opening > 0 ? dt * openSpeed : -dt * 2.71), 0, 1)
       t.reveal = decay(t.reveal, dt)
     }
   }

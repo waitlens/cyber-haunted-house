@@ -40,7 +40,7 @@ try {
           ? [[7.5, 'ghost']]
           : [
               [0, 'entry'],
-              [3, 'hologram'],
+              [3, 'mirror'],
               [9, 'gate'],
               [14, 'dolls'],
               [28.4, 'studio'],
@@ -56,6 +56,7 @@ try {
           game.time = d + 0.3
           game.progress = d
           game.gateOpen = gates.map(g => (!g.end && distance(g, p) < 3.12 ? 1 : 0))
+          game.syncDoors()
           if (label === 'ambush') {
             game.ambushPlayer(game.hides[5])
             game.ambush.elapsed = 0.52
@@ -66,7 +67,7 @@ try {
             game.shock = 0
             game.static = 0
           }
-          game.props[0].active = label === 'hologram' ? 2 : 0
+          game.props[0].active = label === 'mirror' ? 2 : 0
           let start
           for (let i = -5; i < frames; i++) {
             await new Promise(requestAnimationFrame)

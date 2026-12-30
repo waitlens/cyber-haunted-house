@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { BOUNDS, boundsOf, clamp, fixed, mix } from '../level.js'
+import { BOUNDS, boundsOf, clamp, fixed, mix, propTypes } from '../level.js'
 
 export function rng(seed = 1) {
   let n = seed
@@ -61,6 +61,40 @@ export function grimeTexture() {
   return texture(buf, size, size, true)
 }
 
+// Inset the proxies so the faces of a cupboard can still catch the light.
+// The thin or open furniture casts a weaker shadow than a wall or a door.
+function casters(props) {
+  const opacity = { scanner: 0.21, strobe: 0.26, doll: 0.47, desk: 0.58, cart: 0.51, umbrella: 0.46 }
+  const list = fixed.map(box => ({ ...box, height: 3.57, density: 0.82 }))
+  for (const item of props) {
+    const { left, right, top, bottom } = boundsOf(item)
+    const inset = item.kind === 'projector' ? 0.18 : 0.083
+    list.push({
+      left: left + inset, right: right - inset, top: top + inset, bottom: bottom - inset,
+      height: propTypes[item.kind].height * (item.kind === 'well' ? 0.64 : 0.92),
+      density: opacity[item.kind] ?? 0.84,
+    })
+  }
+  return list
+}
+
+// Intersect the light-to-texel ray with all nearby boxes once, then test just
+// the lower two slices. Short clips near the tips of shadows fade out.
+function shadowStrength(blocks, x, y, z, u, v, occlusion) {
+  const ix = 1 / (u - x || 1e-8), iz = 1 / (v - z || 1e-8)
+  occlusion[0] = occlusion[1] = 0
+  for (const b of blocks) {
+    const entry = Math.max(0, ((ix < 0 ? b.right : b.left) - x) * ix, ((iz < 0 ? b.bottom : b.top) - z) * iz)
+    const exit = Math.min(1, ((ix < 0 ? b.left : b.right) - x) * ix, ((iz < 0 ? b.top : b.bottom) - z) * iz)
+    if (exit <= entry) continue
+    const through = b.density * Math.min(1, (exit - entry) * 9)
+    const floor = clamp((b.height - y * (1 - exit)) * 4.2, 0, 1)
+    const middle = clamp((b.height - y * (1 - exit) - 1.15 * exit) * 3.4, 0, 1)
+    occlusion[0] = Math.max(occlusion[0], through * floor)
+    occlusion[1] = Math.max(occlusion[1], through * middle)
+  }
+}
+
 // Four horizontal slices store irradiance and occlusion. Lights are baked once per layout.
 // Dynamic flashlights, highlights, fog and full-screen interference stay on the GPU.
 export function bakeLights(sources, props) {
@@ -80,13 +114,35 @@ export function bakeLights(sources, props) {
       for (let i = u; i < u1; i++) callback(i, j, (i + 0.5) / scale - 2, (j + 0.5) / scale - 2)
   }
   for (let i = 0; i < light.length; i += 4) light[i + 3] = 1
-  for (const { x, y, z, tint, reach, power } of sources) {
+  const blocks = casters(props)
+  const occlusion = [0, 0, 0, 0]
+  for (const { x, y, z, tint, reach, power, windowAngle } of sources) {
+    const nearby = blocks.filter(b =>
+      b.left < x + reach && b.right > x - reach && b.top < z + reach && b.bottom > z - reach &&
+      (x < b.left || x > b.right || z < b.top || z > b.bottom || y > b.height)
+    )
+    const sin = Math.sin(windowAngle ?? 0), cos = Math.cos(windowAngle ?? 0)
     paint(x - reach, x + reach, z - reach, z + reach, (i, j, u, v) => {
       const d2 = (x - u) ** 2 + (z - v) ** 2
+      if (d2 > reach * reach) return
+      shadowStrength(nearby, x, y, z, u, v, occlusion)
+      // The barred courtyard windows cast oblique strips onto the floor.
+      // Bake them at edit time into the same grid used by the overhead lamps.
+      if (windowAngle != null) {
+        const depth = (u - x) * sin + (v - z) * cos
+        const lateral = (u - x) * cos - (v - z) * sin + depth * 0.315
+        if (depth > 0.375 && depth < 3.54 && Math.abs(lateral) < 1.15) {
+          const bars = Math.abs(Math.sin(lateral * 8.35)) * Math.abs(Math.sin((depth - 0.375) * 2.978))
+          const pane = clamp((bars - 0.107) * 1.59, 0, 1)
+          const sun = (0.028 + 0.826 * pane) * (1 - occlusion[0]) * Math.min(1, (3.54 - depth) * 2.3)
+          const k = index(i, j, 0)
+          for (let n = 0; n < 3; n++) light[k + n] += sun * tint[n]
+        }
+      }
       for (let s = 0; s < 4; s++) {
         const k = index(i, j, s)
         const falloff = Math.max(0, 1 - (d2 + (y - heights[s]) ** 2) / (reach * reach))
-        const value = power * falloff ** 3
+        const value = power * falloff ** 3 * (1 - occlusion[s])
         for (let n = 0; n < 3; n++) light[k + n] += value * tint[n]
       }
     })

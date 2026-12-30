@@ -1,6 +1,6 @@
 {
   "name": "cyber-haunted-house",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "directories": {
     "doc": "docs",
     "test": "tests"
@@ -12,7 +12,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "test:browser": "node tools/run-browser.mjs",
     "models": "bash tools/build-models.sh",
-    "screenshots": "npm run build && node tests/release.mjs"
+    "screenshots": "npm run build && node tests/release.mjs",
+    "stills": "node tools/run-browser.mjs view --gallery"
   },
   "type": "module",
   "private": true,

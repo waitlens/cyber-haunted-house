@@ -1,9 +1,7 @@
 import * as T from 'three'
 import { rng } from './light.js'
 
-const fonts = '"Noto Sans CJK SC", "Microsoft YaHei", sans-serif'
-const cyan = '#76fff2',
-  pink = '#ff2246'
+const fonts = '"Noto Serif CJK SC", "Songti SC", SimSun, serif'
 export function canvasMap(w, h, painter) {
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -12,263 +10,340 @@ export function canvasMap(w, h, painter) {
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
   painter?.(ctx, w, h)
-  const map = new T.CanvasTexture(canvas)
-  map.anisotropy = 1
-  return map
+  return new T.CanvasTexture(canvas)
 }
+
 const plane = new T.PlaneGeometry(1, 1)
-export function placard(parent, map, width, height, x, y, z, yaw = 0, alpha = true) {
-  const mat = new T.MeshBasicMaterial({
-    map,
-    transparent: alpha,
-    depthWrite: !alpha,
-    alphaTest: alpha ? 0.055 : 0,
-  })
-  const obj = new T.Mesh(plane, mat)
+function surface(parent, material, width, height, x, y, z, yaw = 0) {
+  const obj = new T.Mesh(plane, material)
   obj.position.set(x, y, z)
   obj.rotation.y = yaw
   obj.scale.set(width, height, 1)
   parent.add(obj)
   return obj
 }
-export function heading(title, flip = false) {
-  return canvasMap(768, 160, (g, w, h) => {
-    g.fillStyle = '#070a12'
-    g.fillRect(0, 0, w, h)
-    const color = flip ? pink : cyan
-    g.fillStyle = color
-    g.shadowColor = color
-    g.shadowBlur = 11
-    g.font = 'bold 119px ' + fonts
-    g.fillText(title, w / 2, h / 2 - 6, 535)
-    for (const s of [-1, 1]) {
-      for (let i = 0; i < 2; i++) {
-        const x = w / 2 + s * (298 + i * 29)
-        g.strokeStyle = color
-        g.lineWidth = 10
-        g.beginPath()
-        g.moveTo(x + 13 * s, 57)
-        g.lineTo(x, 83)
-        g.lineTo(x - 13 * s, 57)
-        g.stroke()
+
+export function placard(parent, map, ...position) {
+  return surface(parent, new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }), ...position)
+}
+
+const planeVertex = /* glsl */ `
+varying vec2 st;
+varying vec3 pos;
+void main(){
+  st=uv;
+  vec4 world=modelMatrix*vec4(position,1.);
+  pos=world.xyz;
+  gl_Position=projectionMatrix*viewMatrix*world;
+}
+`
+
+// Painted signs darken with the room and respond to the moving phone light.
+export function painted(parent, map, uniforms, ...position) {
+  const material = new T.ShaderMaterial({
+    uniforms: { ...uniforms, paint: { value: map } },
+    vertexShader: planeVertex,
+    fragmentShader: /* glsl */ `
+      varying vec2 st;
+      varying vec3 pos;
+      uniform sampler2D paint, lightField;
+      uniform vec3 beamOrigin, beamDir;
+      uniform float beamPower, focus, mains;
+      void main() {
+        vec3 paintColor=texture2D(paint,st).rgb;
+        vec2 p=(pos.xz+2.)/vec2(36.,24.);
+        p.y=.25*(p.y+floor(pos.y*.852+.5));
+        vec3 lamp=texture2D(lightField,p).rgb*2.42*mains;
+        vec3 ray=pos-beamOrigin;
+        float x=(1.-dot(normalize(ray),beamDir))*mix(7.436,28.1,focus);
+        float beam=(1.-smoothstep(.07,1.16,x))*beamPower/(1.+dot(ray,ray)*.049);
+        float fog=1.-exp(-dot(pos-cameraPosition,pos-cameraPosition)*.00773);
+        vec3 col=paintColor*min(vec3(1.12),vec3(.292,.308,.258)+lamp*.72+beam*.64);
+        gl_FragColor=vec4(mix(col,vec3(.092,.104,.079),fog),1.);
       }
-    }
+    `,
+  })
+  return surface(parent, material, ...position)
+}
+
+function fray(g, w, h, count, seed) {
+  const r = rng(seed)
+  for (let i = 0; i < count; i++) {
+    g.globalAlpha = r() * 0.269
+    g.fillStyle = r() > 0.47 ? '#dcc597' : '#241b10'
+    g.fillRect(r() * w, r() * h, 1 + 5 * r() ** 2, 1 + r() * 3)
+  }
+  g.globalAlpha = 1
+}
+
+export function heading(title, dark = false) {
+  return canvasMap(640, 132, (g, w, h) => {
+    g.fillStyle = dark ? '#354136' : '#44301e'
+    g.fillRect(0, 0, w, h)
+    g.strokeStyle = '#bb985e'
+    g.lineWidth = 2
+    g.strokeRect(5, 5, w - 10, h - 10)
+    g.fillStyle = '#ead8a8'
+    g.font = 'bold 96px ' + fonts
+    g.fillText(title, w / 2, h / 2 - 6, 419)
+    fray(g, w, h, 5600, 74)
   })
 }
-export function wallNumber(n, text) {
-  return canvasMap(384, 384, (g, w, h) => {
-    g.fillStyle = '#ccdbe3'
-    g.font = 'bold 222px monospace'
-    g.fillText(n, w / 2, 139)
-    g.fillRect(62, 241, 260, 5)
-    g.font = 'bold 54px ' + fonts
-    g.fillText(text, w / 2, 298)
-    const r = rng(153)
-    for (let i = 0; i < 7400; i++) g.clearRect(r() * w, r() * h, 1 + r() * 4, 1 + r())
+
+export function apartmentNumber(n) {
+  return canvasMap(256, 96, (g, w, h) => {
+    g.fillStyle = '#344833'
+    g.fillRect(0, 0, w, h)
+    g.fillStyle = '#eee8cc'
+    g.font = 'bold 85px Georgia, serif'
+    g.fillText(n, 128, 52)
+    fray(g, w, h, 878, n)
   })
 }
-export function directionMark(right) {
-  return canvasMap(640, 144, (g, w, h) => {
-    g.lineWidth = 7
-    g.strokeStyle = cyan
-    g.fillStyle = '#081821'
-    g.beginPath()
-    g.roundRect(4, 4, w - 8, h - 8, 11)
-    g.fill()
-    g.stroke()
-    g.font = 'bold 93px ' + fonts
-    g.fillStyle = cyan
-    g.fillText('游 览', right ? 194 : 446, h / 2 - 4)
-    g.save()
-    if (!right) {
-      g.translate(w, 0)
-      g.scale(-1, 1)
-    }
-    g.lineWidth = 15
-    g.lineJoin = 'miter'
+
+const notices = [
+  ['停水通知', '因楼内水管检修', '今晚十一点起停水', '住户务必提前储水', '切勿打开院内旧井'],
+  ['招领', '东廊拾得红纸伞一把', '深夜请勿独自领取', '失主请于天亮后', '往值班室登记'],
+  ['寻人启事', '七号楼四〇七室住户', '于本月十四日失踪', '离家时身穿白衣', '如有线索请告知门卫'],
+  ['严禁入内', '放映设备已停用', '严禁在楼内拍摄', '如有拾获录像带者', '请送交管理处'],
+  ['值班须知', '熄灯后请关闭西廊门', '检查各室电源开关', '若听见井庭有人呼唤', '请不要应答'],
+  ['告示', '本栋住户已迁离', '切勿在屋内留宿', '夜间请走东廊楼梯', '离开时请随手关门'],
+]
+export function bulletin(index) {
+  return canvasMap(896, 512, (g, w, h) => {
+    const r = rng(398 + index)
+    g.fillStyle = '#344334'
+    g.fillRect(0, 0, w, h)
+    g.font = 'bold 37px ' + fonts
+    g.fillStyle = '#ece1b7'
+    g.fillText('槐 荫 公 寓　 公 告 栏', w / 2, 42)
     for (let i = 0; i < 3; i++) {
-      const x = 395 + 66 * i
-      g.beginPath()
-      g.moveTo(x, 38)
-      g.lineTo(x + 36, 72)
-      g.lineTo(x, 106)
-      g.stroke()
-    }
-    g.restore()
-  })
-}
-export function stain(index = 0) {
-  const r = rng(500 + index)
-  return canvasMap(512, 512, (g, w, h) => {
-    function dab(x, y, d) {
-      g.beginPath()
-      g.ellipse(x, y, d, 0.78 * d, 0.53, 0, Math.PI * 2)
-      g.fill()
-    }
-    g.fillStyle = '#3a0611'
-    for (let i = 0; i < 970; i++) {
-      const a = r() * 6.283,
-        d = r() ** 2 * 233
-      const x = 256 + d * Math.cos(a),
-        y = 242 + d * Math.sin(a) * 0.65
-      g.globalAlpha = 0.33 + r() * 0.66
-      const size = r() ** 3 * 28 * (1 - d / 233) + 0.91
-      dab(x, y, size)
-    }
-    for (let i = 0; i < 25; i++) {
-      const x = 202 + r() * 116,
-        y = 205 + r() * 40
-      g.globalAlpha = 0.83
-      g.beginPath()
-      g.moveTo(x, y)
-      g.lineTo(x + r() * 8, y)
-      g.lineTo(x + r() * 6, 305 + r() * 206)
-      g.fill()
-    }
-  })
-}
-export function floorArrow() {
-  return canvasMap(128, 128, g => {
-    g.strokeStyle = '#77fff1'
-    g.lineWidth = 17
-    g.shadowBlur = 7
-    g.shadowColor = '#1bdac6'
-    g.beginPath()
-    g.moveTo(17, 91)
-    g.lineTo(64, 45)
-    g.lineTo(111, 91)
-    g.stroke()
-  })
-}
-export function eyes() {
-  return canvasMap(256, 96, g => {
-    for (const s of [-1, 1]) {
+      const [title, ...lines] = notices[(index + i * 2) % notices.length]
       g.save()
-      g.translate(128 + s * 62, 48)
-      g.rotate(-s * 0.182)
-      const halo = g.createRadialGradient(0, 0, 1, 0, 0, 57)
-      halo.addColorStop(0, '#ff0311')
-      halo.addColorStop(0.4, '#ff0028aa')
-      halo.addColorStop(1, '#ff000000')
-      g.fillStyle = halo
-      g.fillRect(-62, -49, 124, 98)
+      g.translate(166 + i * 282, 281 + 21 * (r() - 0.5))
+      g.rotate((r() - 0.5) * 0.139)
+      g.fillStyle = '#181713'
+      g.fillRect(-120, -169, 253, 374)
+      g.fillStyle = ['#d4c7a4', '#ede6d2', '#cbbb91'][i]
+      g.fillRect(-127, -181, 254, 375)
+      g.fillStyle = i === 2 ? '#272019' : '#742219'
+      g.fillRect(-109, -92, 218, 2)
+      g.font = 'bold 36px ' + fonts
+      g.fillText(title, 0, -126)
+      g.fillStyle = '#26221c'
+      g.font = 'bold 20px ' + fonts
+      lines.forEach((line, j) => g.fillText(line, 0, -52 + j * 41))
+      g.font = '18px ' + fonts
+      g.fillText('七号楼管理处', 52, 151)
+      g.strokeStyle = '#923524'
       g.beginPath()
-      g.ellipse(0, 0, 32, 9, 0, 0, Math.PI * 2)
-      g.fillStyle = '#ff3948'
+      g.arc(71, 135, 36, 0, Math.PI * 2)
+      g.lineWidth = 3
+      g.stroke()
+      g.fillStyle = '#7d3420'
+      g.fillText('印', 71, 134)
+      g.fillStyle = '#673828'
+      g.beginPath()
+      g.arc(2, -165, 6, 0, Math.PI * 2)
       g.fill()
-      g.fillStyle = '#fff7ea'
-      g.fillRect(-3, -9, 6, 18)
       g.restore()
     }
+    fray(g, w, h, 23801, 111 + index)
   })
 }
-export function tvSignal() {
-  const map = canvasMap(384, 312),
-    g = map.image.getContext('2d'),
-    r = rng(183)
-  map.generateMipmaps = false
-  map.minFilter = T.LinearFilter
-  function update(t, on) {
-    const w = 384,
-      h = 312,
-      c = on ? '#ff304d' : '#74faff'
-    g.clearRect(0, 0, w, h)
-    g.save()
+
+export function floorArrow() {
+  return canvasMap(128, 192, (g, w, h) => {
+    const r = rng(376)
+    // Worn chalk. Holes in the strokes let the terrazzo show through.
     g.beginPath()
-    g.roundRect(1, 2, 381, 307, 40)
-    g.clip()
-    g.fillStyle = on ? '#24030d' : '#0b3343'
-    g.fillRect(0, 0, w, h)
-    if (on) {
-      g.translate(Math.sin(t * 33) * 16, Math.sin(t * 54) * 13)
-      g.fillStyle = c
-      g.shadowColor = pink
-      g.shadowBlur = 22
-      g.beginPath()
-      g.moveTo(22, 155)
-      g.quadraticCurveTo(192, -8, 363, 155)
-      g.quadraticCurveTo(192, 319, 22, 155)
-      g.fill()
-      g.fillStyle = '#07020c'
-      g.beginPath()
-      g.arc(192 + Math.sin(t * 7) * 52, 156, 81, 0, Math.PI * 2)
-      g.fill()
-      g.fillStyle = '#ffefdb'
-      g.fillRect(185 + Math.sin(t * 7) * 52, 125, 14, 67)
-      g.shadowBlur = 0
-    } else {
-      g.fillStyle = c
-      g.font = 'bold 45px ' + fonts
-      g.fillText('无 信 号', 192, 152)
-      g.fillRect(137, 202, 110, 3)
-    }
-    for (let i = 0; i < (on ? 123 : 65); i++) {
-      g.globalAlpha = 0.05 + r() * 0.48
-      g.fillStyle = r() > 0.44 ? c : '#101720'
-      g.fillRect(-40 + r() * w, r() * h, r() * 178, r() ** 3 * (on ? 24 : 9) + 1)
-    }
-    g.globalAlpha = 0.34
-    g.fillStyle = '#110716'
-    for (let i = 0; i < h; i += 5) g.fillRect(0, i, w, 2)
-    g.restore()
-    map.needsUpdate = true
-  }
-  update(0, false)
-  return { map, update }
-}
-export function phoneDisplay() {
-  const map = canvasMap(320, 640),
-    g = map.image.getContext('2d')
-  map.generateMipmaps = false
-  map.minFilter = T.LinearFilter
-  function update(game) {
-    const t = game.time,
-      beats = Math.round(game.heart),
-      on = game.lamp
-    const col = beats > 102 ? pink : cyan
-    g.clearRect(0, 0, 320, 640)
-    g.save()
-    g.beginPath()
-    g.roundRect(0, 0, 320, 640, 21)
-    g.clip()
-    g.fillStyle = '#08131b'
-    g.fillRect(0, 0, 320, 640)
-    g.fillStyle = col
-    g.font = 'bold 28px ' + fonts
-    g.fillText('心 率', 160, 94)
-    g.font = 'bold 115px monospace'
-    g.fillText(beats, 160, 189)
-    g.globalAlpha = 0.24
-    for (let j = 0; j < 12; j++) g.fillRect(15 + j * 26, 251, 1, 118)
-    for (let j = 0; j < 5; j++) g.fillRect(16, 251 + j * 26, 292, 1)
-    g.globalAlpha = 1
-    g.lineWidth = 6
-    g.strokeStyle = col
-    g.beginPath()
-    for (let x = 20; x < 300; x++) {
-      const phase = (x / 169 + (t * beats) / 65) % 1
-      const v = Math.max(0, 1 - Math.abs(phase - 0.46) * 16) - 0.44 * Math.max(0, 1 - Math.abs(phase - 0.54) * 18)
-      g.lineTo(x, 315 - v * 61 + Math.sin(phase * 20) * 4)
-    }
+    g.moveTo(9, 84)
+    g.lineTo(65, 27)
+    g.lineTo(119, 87)
+    g.moveTo(64, 26)
+    g.lineTo(62, 168)
+    g.lineWidth = 18
+    g.strokeStyle = '#291d12'
     g.stroke()
-    g.fillStyle = on ? cyan : '#425763'
+    g.lineWidth = 13
+    g.strokeStyle = '#e8dcaa'
+    g.stroke()
+    for (let i = 0; i < 2067; i++) g.clearRect(w * r(), h * r(), 1 + r() * 4, r() * 1.77)
+  })
+}
+
+export function eyes() {
+  return canvasMap(192, 60, g => {
+    for (const x of [56, 136]) {
+      g.fillStyle = '#b6ad8c'
+      g.beginPath()
+      g.ellipse(x, 30, 17, 7, -0.14, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#100e09'
+      g.beginPath()
+      g.arc(x, 29, 7, 0, Math.PI * 2)
+      g.fill()
+      g.fillStyle = '#fff3c7'
+      g.fillRect(x - 3, 25, 3, 3)
+    }
+  })
+}
+
+// The two feeds are separate from the main camera. These meshes live on layer 3,
+// which is excluded from both render targets to avoid texture feedback.
+export function receiver(parent, type, feed, grime) {
+  const mirror = type === 'projector'
+  const dimensions = {
+    projector: [0.6, 1.52, 0, 0, 0.047],
+    tv: [0.739, 0.604, -0.083, 1.239, 0.458],
+    monitor: [0.867, 0.659, -0.089, 0.702, 0.526],
+  }
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      film: { value: feed },
+      grime,
+      time: { value: 0 },
+      live: { value: 0 },
+      reduced: { value: 0 },
+      offset: { value: 0 },
+    },
+    defines: mirror ? { LOOKING_GLASS: 1 } : type === 'monitor' ? { CCTV: 1 } : {},
+    vertexShader: planeVertex,
+    fragmentShader: /* glsl */ `
+      varying vec2 st;
+      varying vec3 pos;
+      uniform sampler2D film, grime;
+      uniform float time, live, reduced, offset;
+      float hash(vec2 p){
+        vec3 a=fract(p.xyx*.1031);
+        a+=dot(a,a.yzx+33.33);
+        return fract((a.x+a.y)*a.z);
+      }
+      void main(){
+        vec2 q=st-.5;
+        vec2 edge=abs(q);
+        vec4 dirt=texture2D(grime,st*.631);
+        float d=distance(cameraPosition,pos);
+        vec3 color;
+        #ifdef LOOKING_GLASS
+          // Worn silvering, a spill of window light and tarnish along the edges.
+          vec2 u=vec2(.5-.66*q.x+offset,.5+.969*q.y);
+          float metal=smoothstep(.183,.307,max(q.x*q.x,q.y*q.y)+.067*dirt.a);
+          vec3 figure=texture2D(film,u+vec2(.002*(dirt.g-.5),0.)).rgb;
+          vec3 silver=vec3(.184,.205,.173)*(.62+.21*dirt.r+.69*dirt.b);
+          color=mix(silver,figure*1.37+silver*.213,.312+live*.688);
+          color+=.048*smoothstep(.183,.326,st.x-st.y*.46+offset);
+          color=mix(color,vec3(.127,.116,.081),metal*.841);
+          color*=.74+.22*dirt.b+.128*dirt.g;
+        #else
+          if(edge.x*1.22+edge.y>1.005)discard;
+          float stamp=floor(time*mix(14.,3.,reduced));
+          float line=hash(vec2(stamp,floor(st.y*179.)));
+          float snow=mix(hash(floor(st*vec2(237.,164.))+stamp),.5,.78*reduced);
+          vec2 u=q*(1.+.099*dot(q,q));
+          u.x+=.062*(line-.77)*step(.81,line)*(1.-reduced);
+          #ifdef CCTV
+            vec3 picture=texture2D(film,.5+u).rgb;
+            float value=dot(picture,vec3(.289,.601,.11))*1.223;
+            value=mix(.041+snow*.13,value+.036,live*.893);
+          #else
+            vec2 crop=vec2(.5,.737)+u*vec2(.873,.469);
+            float value=dot(texture2D(film,crop).rgb,vec3(.359,.789,.352));
+            float receive=live*(.817+.157*line);
+            value=mix(.121+.482*snow,value*1.095+.036,receive);
+          #endif
+          float drift=fract(st.y*.67+time*.298);
+          value+=.071*step(.953,drift)*(1.-reduced);
+          value*=.911+.089*sin(st.y*446.);
+          color=vec3(.933,.984,.867)*(value+.081*(line-.41))*(1.-.92*dot(q,q));
+          color+=vec3(.088,.09,.072)*smoothstep(.483,.672,dirt.b);
+        #endif
+        gl_FragColor=vec4(mix(color,vec3(.09,.103,.078),1.-exp(-.00773*d*d)),1.);
+      }
+    `,
+  })
+  const obj = surface(mirror ? parent.joints.halo : parent, material, ...dimensions[type])
+  obj.layers.set(3)
+  return material
+}
+
+const two = n => String(Math.floor(n)).padStart(2, '0')
+export function timecode(time) {
+  return two(time / 3600) + ':' + two((time / 60) % 60) + ':' + two(time % 60)
+}
+
+export function phoneDisplay(phone, sceneTexture) {
+  const w = 256, h = 484
+  const map = canvasMap(w, h)
+  map.generateMipmaps = false
+  map.minFilter = T.LinearFilter
+  const g = map.image.getContext('2d')
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      ink: { value: map },
+      video: { value: sceneTexture },
+      aspect: { value: 1 },
+      exposure: { value: 1 },
+    },
+    vertexShader: planeVertex,
+    fragmentShader: /* glsl */ `
+      varying vec2 st;
+      uniform sampler2D video, ink;
+      uniform float aspect, exposure;
+      void main() {
+        vec2 q=st-.5;
+        vec2 c=max(abs(q)-vec2(.45,.475),0.)*vec2(1.,1.9);
+        if(dot(c,c)>.00212)discard;
+        vec2 p=q*vec2(.527/aspect,1.)*.879;
+        vec3 scene=texture2D(video,p+.5).rgb;
+        float l=dot(scene,vec3(.31,.6,.09));
+        vec3 picture=mix(scene,vec3(l),.41)*vec3(1.,1.04,.987)*exposure*1.218+.038;
+        vec4 info=texture2D(ink,st);
+        gl_FragColor=vec4(mix(picture,info.rgb,info.a),1.);
+      }
+    `,
+  })
+  surface(phone, material, 0.076, 0.144, 0, 0.085, 0.01195)
+  function update(game, aspect, brightness) {
+    material.uniforms.aspect.value = aspect
+    material.uniforms.exposure.value = brightness
+    g.clearRect(0, 0, w, h)
+    g.fillStyle = 'rgba(12,15,11,.83)'
+    g.fillRect(0, 0, w, 104)
+    g.fillRect(0, h - 114, w, 114)
+    g.fillStyle = '#db5139'
     g.beginPath()
-    g.roundRect(43, 408, 234, 91, 13)
+    g.arc(30, 31, 12, 0, Math.PI * 2)
     g.fill()
-    g.font = 'bold 39px ' + fonts
-    g.fillStyle = '#061518'
-    g.fillText(on ? '手电开启' : '手电关闭', 160, 449)
-    g.fillStyle = '#a2c7cc'
-    g.font = 'bold 29px ' + fonts
-    g.fillText(game.focus ? '聚光扫描' : '七号场馆', 160, 553)
-    for (let n = 0; n < 5; n++) g.fillRect(28 + n * 9, 46 - 3 * n, 6, 4 + 3 * n)
-    g.lineWidth = 3
-    g.strokeStyle = cyan
-    g.strokeRect(254, 32, 36, 17)
-    g.fillStyle = cyan
-    g.fillRect(257, 35, 27, 11)
-    g.restore()
+    g.fillStyle = '#f9f3db'
+    g.font = 'bold 36px monospace'
+    g.fillText('REC', 92, 35)
+    g.fillRect(231, 28, 6, 13)
+    g.strokeStyle = g.fillStyle
+    g.lineWidth = 4
+    g.strokeRect(175, 21, 54, 26)
+    g.fillRect(180, 26, 34, 16)
+    g.font = 'bold 37px monospace'
+    g.fillText(timecode(game.time), 127, 78)
+    g.lineWidth = 5
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      g.beginPath()
+      g.moveTo(128 + 23 * x, 238 + 61 * y)
+      g.lineTo(128 + 48 * x, 238 + 61 * y)
+      g.lineTo(128 + 48 * x, 238 + 36 * y)
+      g.stroke()
+    }
+    g.fillStyle = '#db5139'
+    g.font = 'bold 44px sans-serif'
+    g.fillText('♥', 43, 406)
+    g.fillStyle = '#faf4df'
+    g.font = 'bold 44px monospace'
+    g.fillText(Math.round(game.heart), 113, 409)
+    g.font = 'bold 28px monospace'
+    g.fillText('BPM', 193, 411)
+    g.font = 'bold 28px ' + fonts
+    g.fillText(game.focus ? '聚 光 扫 描' : game.lamp ? '手 电 已 开' : '手 电 已 关', 128, 452)
     map.needsUpdate = true
   }
-  return { map, update }
+  return { map, material, update }
 }

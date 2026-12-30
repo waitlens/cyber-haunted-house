@@ -22,7 +22,7 @@ try {
       await page.keyboard.down('w')
       await page.waitForTimeout(770)
       await page.keyboard.up('w')
-      await page.screenshot({ path: '/tmp/holo.png' })
+      await page.screenshot({ path: '/tmp/mirror.png' })
     }
     await page.keyboard.press('Escape')
     await page.waitForSelector('#menu', { timeout: 3500 })
