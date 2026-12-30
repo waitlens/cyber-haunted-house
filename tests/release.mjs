@@ -1,0 +1,153 @@
+// Exercise the compiled site over loopback only. No dev-module inspection or injected scene state.
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { preview } from 'vite'
+import { launch, errorsOn } from '../tools/browser.mjs'
+
+const output = resolve(process.env.SCREENSHOTS ?? 'docs/screenshots')
+await mkdir(output, { recursive: true })
+const server = await preview({ preview: { host: '127.0.0.1', port: 5255, strictPort: false }, logLevel: 'error' })
+const site = server.resolvedUrls.local[0]
+let browser
+try {
+  browser = await launch()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
+  const errors = errorsOn(page)
+  const models = new Set()
+  await page.route('**/*', route => {
+    const info = new URL(route.request().url())
+    if (['http:', 'https:'].includes(info.protocol) && info.origin !== new URL(site).origin) {
+      errors.push('Unexpected external resource ' + info.origin)
+      return route.abort()
+    }
+    if (info.pathname.endsWith('.glb')) models.add(info.pathname)
+    return route.continue()
+  })
+  page.on('response', response => {
+    if (response.status() >= 400) errors.push(response.url() + ' ' + response.status())
+  })
+  const wait = selector => page.locator(selector).waitFor({ state: 'visible' })
+  const click = selector => page.locator(selector).click()
+  const tap = button => page.keyboard.press(button)
+  const frame = async name => {
+    await page.evaluate(() => document.fonts.ready)
+    const png = await page.screenshot({ path: resolve(output, name + '.png') })
+    const contrast = await page.evaluate(async data => {
+      // Sample the actual composited screen, including WebGL, well inside the UI margins.
+      const snap = new Image()
+      snap.src = 'data:image/png;base64,' + data
+      await snap.decode()
+      const c = document.createElement('canvas')
+      c.width = 180
+      c.height = 110
+      const g = c.getContext('2d')
+      g.drawImage(snap, 0, 0, 180, 110)
+      const rgb = g.getImageData(22, 16, 136, 78).data
+      let total = 0,
+        peak = 0,
+        lit = 0
+      for (let i = 0; i < rgb.length; i += 4) {
+        const n = Math.max(rgb[i], rgb[i + 1], rgb[i + 2])
+        total += n
+        peak = Math.max(peak, n)
+        if (n > 45) lit++
+      }
+      return { mean: Math.round((4 * total) / rgb.length), peak, lit }
+    }, png.toString('base64'))
+    console.log('Snapshot', name, contrast)
+    assert.ok(contrast.peak > 100 && contrast.lit > 130 && contrast.mean > 14, 'Dark or incomplete frame ' + name)
+  }
+  const enter = async role => {
+    await click('#play-' + role)
+    await wait('#hud .reticle')
+    await page.locator('#loading').waitFor({ state: 'hidden' })
+    await page.waitForFunction(() => document.pointerLockElement?.id === 'world')
+    await page.waitForTimeout(310)
+    assert.equal(await page.locator('#hud').getAttribute('class'), 'as-' + role)
+  }
+  const leave = async () => {
+    await tap('Escape')
+    await wait('#menu')
+    await page.waitForFunction(() => !document.pointerLockElement)
+  }
+
+  await page.goto(site, { waitUntil: 'networkidle' })
+  await wait('#play-ghost')
+  assert.equal(await page.title(), '赛博鬼屋模拟器')
+  await frame('menu')
+  await tap('ArrowDown')
+  assert.equal(await page.locator('.role.selected').getAttribute('id'), 'play-visitor')
+  await click('#help')
+  for (const [i, name] of ['鬼怪', '游客', '老板'].entries()) {
+    await page.locator('.tabs button').nth(i).click()
+    assert.equal(await page.locator('.tabs .chosen').textContent(), name)
+    assert.ok((await page.locator('.tip-line').count()) >= 7)
+  }
+  await tap('Escape')
+  await click('#audio')
+  assert.equal(await page.locator('#audio').getAttribute('aria-pressed'), 'false')
+  await page.reload()
+  await wait('#audio')
+  assert.equal(await page.locator('#audio').getAttribute('aria-pressed'), 'false')
+  await click('#audio')
+  await click('#prefs')
+  await page.selectOption('select[name=quality]', 'high')
+  await page.check('[name=reduceFlash]')
+  await click('#dialog .primary')
+  await click('#prefs')
+  await click('#dialog .modal-actions button:first-child')
+  assert.equal(await page.locator('select[name=quality]').inputValue(), 'auto')
+  await tap('Escape')
+  await click('#prefs')
+  assert.equal(await page.locator('select[name=quality]').inputValue(), 'high')
+  assert.ok(await page.locator('[name=reduceFlash]').isChecked())
+  await page.uncheck('[name=reduceFlash]')
+  await click('#dialog .primary')
+
+  await enter('ghost')
+  await frame('ghost')
+  await tap('e')
+  await wait('#slits.locker')
+  await page.waitForFunction(()=>document.getElementById('tracking').textContent.includes('出击时机'))
+  await frame('hidden')
+  await tap('Space')
+  await page.waitForFunction(()=>document.getElementById('tracking').textContent.includes('尖叫'))
+  await leave()
+  await enter('visitor')
+  await frame('visitor')
+  await tap('f')
+  await wait('#prompt')
+  assert.match(await page.locator('#prompt').textContent(), /打开手机手电/)
+  await tap('f')
+  await page.keyboard.down('Tab')
+  await wait('#route-board')
+  await frame('map')
+  await page.keyboard.up('Tab')
+  await page.keyboard.down('w')
+  await wait('#effect.impact')
+  await page.keyboard.up('w')
+  await page.waitForTimeout(210)
+  await frame('ambush')
+  await leave()
+
+  await click('#play-editor')
+  await wait('#plan')
+  await page.mouse.move(0, 0)
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.asset img')].every(e => e.complete && e.naturalWidth > 0)
+  )
+  await frame('editor')
+  assert.equal(await page.locator('.asset').count(), 9)
+  await leave()
+  assert.equal(models.size, 30)
+  assert.deepEqual(errors, [])
+  console.log(
+    'Built site passed, including all ' +
+      models.size +
+      ' local models, both pointer locks, Chinese help, settings and seven screenshots.'
+  )
+} finally {
+  await browser?.close()
+  await server.close()
+}

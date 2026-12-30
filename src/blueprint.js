@@ -1,0 +1,240 @@
+import {
+  gates,
+  propTypes,
+  END,
+  START,
+  tiles,
+  walls,
+  pillars,
+  dir,
+  QUARTER,
+  BOUNDS,
+  zone,
+  zones,
+} from './level.js'
+
+const palette = { hide: '#ff536a', trap: '#55eddf', scene: '#d7b578' }
+const font = '"Noto Sans CJK SC","Microsoft YaHei",sans-serif'
+// Label anchors point into the unused space between the turns in the floor plan.
+const labels = [
+  [2.26, 14.1, 1],
+  [6.27, 0.18, 1],
+  [18.28, 7.13, 1],
+  [13.74, 18.47, -1],
+  [29.72, 11.63, -1],
+  [25.74, 1.51, -1],
+]
+export function fitPlan(w, h, pad = 46, zoom = 1, dx = 0, dy = 0) {
+  const scale = Math.min((w - pad * 2) / BOUNDS.width, (h - pad * 2) / BOUNDS.height) * zoom
+  const x = w * 0.5 + dx - 16 * scale,
+    z = h * 0.5 + dy - 10 * scale
+  return {
+    scale,
+    x,
+    z,
+    world: (u, v) => ({ x: (u - x) / scale, z: (v - z) / scale }),
+    screen: p => ({ x: x + p.x * scale, y: z + p.z * scale }),
+  }
+}
+function line(g, x, z, u, v, color, width) {
+  g.strokeStyle = color
+  g.lineWidth = width
+  g.beginPath()
+  g.moveTo(x, z)
+  g.lineTo(u, v)
+  g.stroke()
+}
+function circle(g, x, z, r, fill, stroke, width) {
+  g.beginPath()
+  g.arc(x, z, r, 0, Math.PI * 2)
+  if (fill) {
+    g.fillStyle = fill
+    g.fill()
+  }
+  if (stroke) {
+    g.strokeStyle = stroke
+    g.lineWidth = width
+    g.stroke()
+  }
+}
+export function drawPlan(g, view, layout, route, opts = {}) {
+  const { scale, x, z } = view
+  const pix = 1 / scale,
+    edit = !!opts.edit
+  g.save()
+  g.letterSpacing = '0px'
+  g.translate(x, z)
+  g.scale(scale, scale)
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineJoin = 'miter'
+  g.lineCap = 'butt'
+  const rect = (x, z, w, h, color) => {
+    g.fillStyle = color
+    g.fillRect(x, z, w, h)
+  }
+  for (const t of tiles) {
+    rect(t.x - 2, t.z - 2, 4.02, 4.02, '#172431')
+    g.strokeStyle = '#1f3443'
+    g.lineWidth = pix
+    for (let i = -2; i < 2; i++) for (let j = -2; j < 2; j++) g.strokeRect(t.x + i, t.z + j, 1, 1)
+    g.strokeStyle = '#2d4051'
+    g.strokeRect(t.x - 2, t.z - 2, 4, 4)
+  }
+  for (const b of walls) {
+    g.save()
+    g.translate(b.x, b.z)
+    g.rotate(-dir(b))
+    rect(-2.07, -0.146, 4.14, 0.29, '#4b6076')
+    rect(-1.99, 0.035, 3.98, 0.073, '#99b0bf')
+    for (let i = -2; i <= 2; i++) rect(i - 0.05, -0.12, 0.106, 0.234, '#1a303e')
+    g.restore()
+  }
+  for (const b of gates) {
+    g.save()
+    g.translate(b.x, b.z)
+    g.rotate(-dir(b))
+    for (const k of [-1, 1]) {
+      rect(k * 1.57 - 0.47, -0.296, 0.94, 0.592, '#697b90')
+      rect(1.17 * k - 0.08, -0.31, 0.16, 0.62, b.end ? '#ffc269' : '#55cce3')
+    }
+    g.restore()
+  }
+  for (const b of pillars) rect(b.x - 0.219, b.z - 0.219, 0.438, 0.438, '#8091a8')
+  if (scale > 11) {
+    g.save()
+    const active = opts.player && zone(opts.player)
+    const fs = edit ? Math.min(16 * pix, Math.max(11 * pix, 0.72)) : 0.786
+    labels.forEach(([x, z, side], i) => {
+      const highlight = active === zones[i]
+      const color = highlight ? (opts.asGhost ? '#ff5570' : '#66fff1') : '#8395a9'
+      const end = x + side * 1.21
+      line(g, x, z, end, z, highlight ? color : '#495e70', 1.21 * pix)
+      rect(x - 0.078, z - 0.078, 0.156, 0.156, color)
+      g.font = '500 ' + fs + 'px ' + font
+      g.textAlign = side < 0 ? 'right' : 'left'
+      g.fillStyle = color
+      g.fillText('0' + (i + 1) + '  ' + zones[i], end + side * 0.315, z - 0.023, 5.31)
+    })
+    g.restore()
+  }
+  if (route) {
+    g.beginPath()
+    route.points.forEach((p, i) => (i ? g.lineTo(p.x, p.z) : g.moveTo(p.x, p.z)))
+    g.lineWidth = pix * 5
+    g.strokeStyle = '#2deae429'
+    g.stroke()
+    g.lineWidth = pix * 1.8
+    g.strokeStyle = '#53f6e9'
+    g.setLineDash([0.315, 0.18])
+    g.stroke()
+    g.setLineDash([])
+    for (let d = 2.48; d < route.length - 1; d += 4.73) {
+      const p = route.at(d),
+        b = route.at(d + 0.2)
+      g.save()
+      g.translate(p.x, p.z)
+      g.rotate(Math.atan2(b.z - p.z, b.x - p.x))
+      g.fillStyle = '#8affeb'
+      g.beginPath()
+      g.moveTo(0.319, 0)
+      g.lineTo(-0.234, -0.213)
+      g.lineTo(-0.135, 0)
+      g.lineTo(-0.234, 0.213)
+      g.fill()
+      g.restore()
+    }
+  }
+  if (edit) {
+    layout.waypoints.forEach((p, i) => {
+      const selected = i === opts.pin
+      const r = Math.max(0.359, pix * 7.33)
+      circle(g, p.x, p.z, r, selected ? '#ff3652' : '#122930', selected ? '#fff' : '#7ef7ec', pix * 1.42)
+      g.fillStyle = selected ? 'white' : '#c8fff9'
+      g.font = 'bold ' + r * 1.27 + 'px monospace'
+      g.fillText(String(i + 1), p.x, p.z + 0.02)
+    })
+  }
+  function item(p, place = false) {
+    const data = propTypes[p.kind],
+      wide = data.width,
+      deep = data.depth
+    const active = opts.selected === p.id
+    const color = place ? (opts.invalid ? '#ff1244' : '#defdf5') : active ? '#fdf8ec' : palette[data.type]
+    g.save()
+    g.translate(p.x, p.z)
+    g.rotate(-dir(p))
+    if (place || active) {
+      g.strokeStyle = color
+      g.lineWidth = 2 * pix
+      g.setLineDash([0.189, 0.089])
+      g.strokeRect(-wide / 2 - 0.139, -deep / 2 - 0.139, wide + 0.278, deep + 0.278)
+      g.setLineDash([])
+    }
+    rect(-wide / 2, -deep / 2, wide, deep, '#0b111c')
+    rect(-wide / 2, -deep / 2, wide, deep, color + '36')
+    g.strokeStyle = color
+    g.lineWidth = pix * 1.41
+    g.strokeRect(-wide / 2, -deep / 2, wide, deep)
+    rect(-wide * 0.29, deep / 2 - 0.048, wide * 0.58, 0.092, color)
+    const s = Math.min(wide, deep) * 0.5
+    g.lineWidth = pix
+    if (p.kind === 'locker' || p.kind === 'vent') {
+      for (let i = -1; i <= 1; i++) line(g, -wide * 0.31, i * 0.17, wide * 0.31, i * 0.17, color, pix * 1.19)
+      if (p.kind === 'locker') rect(0.28, 0.23, 0.168, 0.105, color)
+    } else if (p.kind === 'cart' || p.kind === 'altar') {
+      rect(-wide * 0.401, -0.185, wide * 0.802, 0.37, color + '72')
+      for (const side of [-1, 1]) rect(wide * 0.296 * side, -0.3, 0.059, 0.6, color)
+    } else if (p.kind === 'tv') {
+      g.strokeRect(-wide * 0.34, -0.26, wide * 0.68, 0.48)
+      rect(-0.243, -0.02, 0.41, 0.047, color)
+    } else {
+      circle(g, 0, 0, s * 0.65, null, color, 1.29 * pix)
+      circle(g, 0, 0, s * 0.214, color)
+    }
+    if (active || place) {
+      g.fillStyle = color
+      g.beginPath()
+      g.moveTo(-0.146, deep / 2 + 0.22)
+      g.lineTo(0.146, deep / 2 + 0.22)
+      g.lineTo(0, deep / 2 + 0.436)
+      g.fill()
+    }
+    g.restore()
+  }
+  for (const p of layout.props) if (p.id !== opts.preview?.id && (edit || opts.asGhost)) item(p)
+  if (opts.preview) item(opts.preview, true)
+  for (const [name, p, k] of [
+    ['入口', START, 1],
+    ['出口', END, -1],
+  ]) {
+    circle(g, p.x, p.z, 0.316, '#fdb455', '#ffda89', pix)
+    g.fillStyle = '#ffd797'
+    g.font = 'bold ' + Math.max(0.464, (edit ? 12 : 21) * pix) + 'px ' + font
+    g.fillText(name, p.x, p.z + 1.999 * k)
+  }
+  if (opts.player) {
+    const p = opts.player
+    if (opts.guest) circle(g, opts.guest.x, opts.guest.z, 0.48, '#ffb945', 'white', 2 * pix)
+    g.translate(p.x, p.z)
+    g.rotate(-p.yaw)
+    g.fillStyle = '#8afffc3b'
+    g.beginPath()
+    g.moveTo(0, 0)
+    g.lineTo(-1.65, -2.73)
+    g.lineTo(1.65, -2.73)
+    g.fill()
+    g.beginPath()
+    g.moveTo(0, -0.79)
+    g.lineTo(0.52, 0.59)
+    g.lineTo(0, 0.36)
+    g.lineTo(-0.52, 0.59)
+    g.closePath()
+    g.fillStyle = opts.asGhost ? '#ff3550' : '#58ffec'
+    g.fill()
+    g.strokeStyle = '#fff'
+    g.lineWidth = 1.7 * pix
+    g.stroke()
+  }
+  g.restore()
+}

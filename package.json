@@ -1,0 +1,26 @@
+{
+  "name": "cyber-haunted-house",
+  "version": "1.0.0",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test:browser": "node tools/run-browser.mjs",
+    "models": "bash tools/build-models.sh",
+    "screenshots": "npm run build && node tests/release.mjs"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "vite": "^8.4.6"
+  }
+}

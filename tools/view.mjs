@@ -1,0 +1,83 @@
+// Local art review camera. All screenshots use the actual renderer and authored layout.
+import { launch, url, errorsOn } from './browser.mjs'
+const browser = await launch()
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors = errorsOn(page)
+  await page.goto(url)
+  await page.evaluate(async () => {
+    const { Engine, loadModels } = await import('/src/render/engine.js')
+    const { Session } = await import('/src/simulation.js')
+    const { defaultLayout, propTypes, gates } = await import('/src/level.js')
+    document.getElementById('menu').hidden = true
+    document.getElementById('stage').hidden = false
+    const engine = new Engine(document.getElementById('world'))
+    await loadModels()
+    let role
+    window.photo = tag => {
+      const mode = tag.includes('ghost') ? 'ghost' : 'visitor'
+      const game = new Session(mode, defaultLayout())
+      if (mode !== role) {
+        role = mode
+        engine.bind(game, { quality: 'medium', brightness: 1, shake: false })
+      }
+      engine.sim = game
+      game.time = 1
+      const p = game.player
+      function look(x, z, toX, toZ, h = 1.57) {
+        Object.assign(p, {
+          x,
+          z,
+          yaw: Math.atan2(x - toX, z - toZ),
+          pitch: Math.atan2(h - p.y, Math.hypot(x - toX, z - toZ)),
+        })
+      }
+      function place(d, angle = 0) {
+        const at = game.route.at(d),
+          to = game.route.at(d + 1.11)
+        look(at.x, at.z, to.x, to.z)
+        p.yaw += angle
+      }
+      const [which, modifier] = tag.split('-')
+      if (Number.isFinite(Number(which))) {
+        place(Number(which), Number(modifier) || 0)
+      } else if (['locker', 'vent', 'doll'].includes(which)) {
+        const target = game.hides.find(o => o.kind === which)
+        game.hunter.target = target
+        look(target.x + 2.45, target.z + 0.35, target.x, target.z, propTypes[which].aim)
+        if (modifier === 'open') {
+          game.hunter.target = null
+          target.open = 1
+          target.reveal = 1
+        }
+      } else if (['side', 'dolljump', 'rise', 'rush'].includes(which)) {
+        const type = { side: 'locker', dolljump: 'doll', rise: 'vent', rush: 'locker' }[which]
+        const target = game.hides.find(o => o.kind === type)
+        place(target.nearest.d - 1.1)
+        game.hunter.strategy = which === 'side' ? '侧袭' : which === 'rush' ? '突进' : '伏击'
+        game.ambushPlayer(target)
+        target.open = 1
+        game.ambush.elapsed = Number(modifier) || 0.534
+        game.static = 0.047
+        game.shock = 0.55
+        game.fear = 0.65
+      }
+      game.refresh()
+      game.gateOpen = gates.map(g => (!g.end && Math.hypot(p.x - g.x, p.z - g.z) < 3.12 ? 1 : 0))
+      engine.draw()
+      console.log(tag, engine.renderer.info.render.triangles, engine.renderer.info.render.calls)
+    }
+  })
+  const tags =
+    process.argv.length > 2
+      ? process.argv.slice(2)
+      : ['locker', 'vent', 'doll', 'side', 'dolljump', 'rise', 'rush']
+  for (const tag of tags) {
+    await page.evaluate(tag => photo(tag), tag)
+    await page.waitForTimeout(165)
+    await page.screenshot({ path: '/tmp/inspect-' + tag + '.png' })
+  }
+  if (errors.length) process.exitCode = 1
+} finally {
+  await browser.close()
+}
