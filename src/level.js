@@ -12,11 +12,14 @@ export const mix = (a, b, t) => a + (b - a) * t
 export const between = (a, b, t) => ({ x: mix(a.x, b.x, t), z: mix(a.z, b.z, t) })
 export const facing = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
 export const diffAngle = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
-export const ahead = (point, angle, n) => ({ x: point.x + Math.sin(angle) * n, z: point.z + Math.cos(angle) * n })
-export const dir = obj => obj.turn * QUARTER
+export const ahead = (point, angle, n) => ({
+  x: point.x + Math.sin(angle) * n,
+  z: point.z + Math.cos(angle) * n,
+})
+export const dir = (obj) => obj.turn * QUARTER
 export const box = (x, z, w, d) => ({ left: x - w / 2, right: x + w / 2, top: z - d / 2, bottom: z + d / 2 })
 export const insideTile = (i, j) => PLAN[j]?.[i] === '#'
-export const onPlan = p => insideTile(Math.floor(p.x / 4 + 0.5), Math.floor(p.z / 4 + 0.5))
+export const onPlan = (p) => insideTile(Math.floor(p.x / 4 + 0.5), Math.floor(p.z / 4 + 0.5))
 export const propTypes = {
   locker: { name: '旧木柜', type: 'hide', width: 1.16, depth: 1.08, height: 2.37, aim: 1.64 },
   vent: { name: '通风口', type: 'hide', width: 1.49, depth: 1.02, height: 1.27, aim: 0.66 },
@@ -71,9 +74,9 @@ export const propTypes = {
   umbrella: { name: '油纸伞', type: 'scene', width: 1.14, depth: 1.21, height: 0.9, aim: 0.56 },
   desk: { name: '旧课桌', type: 'scene', width: 1.11, depth: 1.04, height: 0.94, aim: 0.78 },
 }
-export const TRAPS = Object.keys(propTypes).filter(k => propTypes[k].type === 'trap')
-export const isHide = item => propTypes[item.kind].type === 'hide'
-export const isTrap = item => propTypes[item.kind].type === 'trap'
+export const TRAPS = Object.keys(propTypes).filter((k) => propTypes[k].type === 'trap')
+export const isHide = (item) => propTypes[item.kind].type === 'hide'
+export const isTrap = (item) => propTypes[item.kind].type === 'trap'
 
 export const gates = [
   { x: 0, z: 21.92, turn: 2, title: '七 号 楼', end: 'start' },
@@ -85,7 +88,7 @@ export const gates = [
   { x: 32, z: -1.92, turn: 0, title: '出 口', end: 'exit' },
 ]
 // Keep the opening free when placing props. Only the moving leaves block a player.
-export const doorways = gates.map(g => box(g.x, g.z, g.turn % 2 ? 0.55 : 2.3, g.turn % 2 ? 2.3 : 0.55))
+export const doorways = gates.map((g) => box(g.x, g.z, g.turn % 2 ? 0.55 : 2.3, g.turn % 2 ? 2.3 : 0.55))
 export function gateLeaves(open) {
   const panels = []
   gates.forEach((gate, i) => {
@@ -133,7 +136,7 @@ for (let j = 0; j < PLAN.length; j++)
         if (insideTile(i + dx, j + dz)) return
         const p = { x: x + dx * 2, z: z + dz * 2, turn }
         fixed.push(box(p.x, p.z, dx ? 0.3 : 4, dz ? 0.3 : 4))
-        if (!gates.some(g => distance(p, g) < 0.2)) walls.push(p)
+        if (!gates.some((g) => distance(p, g) < 0.2)) walls.push(p)
       })
     }
     const neighbors = [insideTile(i, j), insideTile(i + 1, j), insideTile(i, j + 1), insideTile(i + 1, j + 1)]
@@ -233,22 +236,60 @@ export function clearLine(a, b, blocks, r = 0) {
   }
   return true
 }
-export function slide(p, dx, dz, blocks) {
+export function slide(p, dx, dz, blocks, radius = PLAYER_RADIUS) {
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.09))
   for (let j = 0; j < steps; j++) {
     p.x += dx / steps
-    if (pointBlocked(p, blocks)) p.x -= dx / steps
+    if (pointBlocked(p, blocks, radius)) p.x -= dx / steps
     p.z += dz / steps
-    if (pointBlocked(p, blocks)) p.z -= dz / steps
+    if (pointBlocked(p, blocks, radius)) p.z -= dz / steps
   }
 }
 export function canPlace(item, layout) {
   if (!onPlan(item)) return false
   const b = boundsOf(item)
   return (
-    !fixed.some(w => overlaps(w, b)) &&
-    !doorways.some(w => overlaps(w, b)) &&
-    !layout.props.some(p => item.id !== p.id && overlaps(boundsOf(p), b, 0.06)) &&
-    ![START, END, ...layout.waypoints].some(p => pointBlocked(p, [b], 0.36))
+    !fixed.some((w) => overlaps(w, b)) &&
+    !doorways.some((w) => overlaps(w, b)) &&
+    !layout.props.some((p) => item.id !== p.id && overlaps(boundsOf(p), b, 0.06)) &&
+    ![START, END, ...layout.waypoints].some((p) => pointBlocked(p, [b], 0.36))
   )
 }
+
+// Interaction anchors share the actual scenery coordinates. Lamps in one room
+// are wired in parallel, including lanterns and the editor's loose tubes.
+export const ceilingLamps = [
+  [0, 16],
+  [0, 8],
+  [4, 4],
+  [12, 4],
+  [16, 8],
+  [16, 12],
+  [32, 16],
+  [32, 8],
+  [32, 0],
+]
+export const lanterns = [
+  [14.882, 17, 0],
+  [17.336, 17, 0],
+  [17.553, 20.637, 0],
+  [14.635, 20.783, 0.24],
+  [20.315, 15.06, QUARTER],
+  [20.37, 17.682, QUARTER],
+  [24.956, 14.846, QUARTER],
+  [24.964, 17.184, QUARTER],
+  [29.045, 15.146, 0],
+  [30.959, 15.146, 0],
+]
+export const puppets = [
+  [-1.15, 4.11, 0.49],
+  [1.224, 3.39, -0.32],
+  [-1.419, 0.54, 0.49],
+  [3.16, 1.25, -0.43],
+  [7.83, 5.27, -1.84],
+]
+export const roomIndex = (p) => zones.indexOf(zone(p))
+export const toYaw = (a, b) => facing(b, a)
+export const turnToward = (a, b, amount) => a + diffAngle(b, a) * clamp(amount, 0, 1)
+export const decay = (v, dt) => (v <= dt + 1e-9 ? 0 : v - dt)
+export const point = ({ x, z }) => ({ x, z })

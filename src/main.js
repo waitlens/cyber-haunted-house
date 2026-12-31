@@ -3,13 +3,20 @@ import { $, menuHTML, updateAudio, showPanel, toast } from './ui.js'
 import { modal, closeDialog, help, preferences, readSettings, storeSettings } from './options.js'
 import { icon } from './icons.js'
 import { Effects } from './audio.js'
+import { snapshot } from './recording.js'
+import { ghosts } from './cast.js'
 import { Session } from './simulation.js'
 import { loadOrDefault } from './route.js'
 
+const params = import.meta.env.DEV ? new URLSearchParams(location.search) : null
+const seed =
+  params?.has('seed') && /^-?\d+$/.test(params.get('seed')) ? Number(params.get('seed')) >>> 0 : undefined
+const fixedStep = params?.get('step') === '30'
 const settings = readSettings()
 const audio = new Effects(settings)
 const canvas = $('world')
 let layout = loadOrDefault()
+let lastGhost = layout.ghostType ?? 'longhair'
 let engine,
   sim,
   hud,
@@ -22,7 +29,7 @@ let animation = 0,
   locked = false,
   pendingLock = false,
   drag = false,
-  lastInput = 0
+  lastInput = -Infinity
 let prevTime = 0
 const assets = import.meta.env.BASE_URL + 'art/'
 document.documentElement.style.setProperty('--paper', 'url("' + assets + 'paper.webp")')
@@ -45,7 +52,7 @@ function select(index) {
 roles.forEach((b, i) => {
   b.addEventListener('pointerenter', () => select(i))
   b.addEventListener('focus', () => select(i))
-  b.onclick = () => choose(b.dataset.mode)
+  b.onclick = () => (b.dataset.mode === 'ghost' ? selectGhost() : choose(b.dataset.mode))
 })
 $('help').onclick = () => {
   audio.unlock()
@@ -78,6 +85,53 @@ $('fullscreen').onclick = async () => {
 document.addEventListener('fullscreenchange', () => {
   $('fullscreen').innerHTML = icon(document.fullscreenElement ? 'shrink' : 'fullscreen', 22)
 })
+
+function selectGhost() {
+  audio.unlock()
+  audio.play('click')
+  const ids = Object.keys(ghosts)
+  const cards = ids
+    .map((id, i) => {
+      const data = ghosts[id]
+      return `<button class="cast-card" data-ghost="${id}" id="ghost-${id}">
+      <span class="cast-photo"><img src="${assets}cast/${data.model}.webp" alt="">
+        <span class="film-label">VHS　0${i + 1}</span><i>${data.title}</i></span>
+      <span class="cast-info"><strong>${data.name}<span>${icon('arrow', 21)}</span></strong>
+        <em>${data.story}</em>
+        <span class="cast-skill"><kbd>R</kbd>${data.skill}</span><span>${data.detail}</span>
+      </span></button>`
+    })
+    .join('')
+  modal(
+    '选择鬼怪',
+    `<div class="cast-grid">${cards}</div>
+    <div class="cast-note"><span>都能穿墙、倒挂与附身</span><span>← → 选择　Enter 入场</span></div>`,
+    []
+  )
+  const panel = $('dialog').querySelector('.modal')
+  panel.classList.add('casting')
+  const buttons = [...panel.querySelectorAll('.cast-card')]
+  buttons.forEach((b, i) => {
+    b.onclick = () => {
+      closeDialog(false)
+      choose('ghost', false, ids[i])
+    }
+    // Opening the dialog under a stationary mouse can dispatch pointerenter
+    // after keyboard navigation. Only real pointer movement changes focus.
+    b.onpointermove = (e) => {
+      if ((e.movementX || e.movementY) && document.activeElement !== b) b.focus({ preventScroll: true })
+    }
+    b.onkeydown = (e) => {
+      const previous = ['ArrowLeft', 'ArrowUp', 'KeyA'].includes(e.code)
+      if (previous || ['ArrowRight', 'ArrowDown', 'KeyD'].includes(e.code)) {
+        e.preventDefault()
+        buttons[(i + (previous ? 2 : 1)) % 3].focus()
+        audio.play('select')
+      }
+    }
+  })
+  buttons[ids.indexOf(lastGhost)].focus({ preventScroll: true })
+}
 
 async function capture() {
   if (!['playing', 'loading'].includes(view) || pendingLock || document.pointerLockElement) return
@@ -121,6 +175,7 @@ function back() {
 }
 function finished() {
   const role = sim.mode,
+    ghostType = sim.ghostType,
     testing = playtest
   view = 'finished'
   stop()
@@ -130,7 +185,7 @@ function finished() {
   const text = ghost ? '最后一扇木门合上了。七号楼又安静下来。' : '你跨过了出口，身后的脚步声也停了。'
   const buttons = [['主菜单', back]]
   if (testing) buttons.push(['返回编辑', () => choose('editor')])
-  buttons.push(['再玩一次', () => choose(role, testing), true])
+  buttons.push(['再玩一次', () => choose(role, testing, ghostType), true])
   modal(title, `<p class="note">${text}</p>`, buttons, () => {
     view = 'menu'
   })
@@ -145,17 +200,19 @@ async function enterEditor() {
     editor = new Editor({
       back,
       help: () => help(2),
-      apply: data => {
+      apply: (data) => {
         layout = structuredClone(data)
+        lastGhost = layout.ghostType ?? 'longhair'
       },
       play: (mode, data) => {
         layout = structuredClone(data)
+        lastGhost = layout.ghostType ?? 'longhair'
         choose(mode, true)
       },
     })
   editor.enter(layout)
 }
-async function choose(mode, testing = false) {
+async function choose(mode, testing = false, selectedGhost = layout.ghostType ?? 'longhair') {
   audio.unlock()
   if (mode === 'editor') {
     audio.play('click')
@@ -186,7 +243,12 @@ async function choose(mode, testing = false) {
       $('loadtext').textContent = n === total ? '正在接通走廊灯' : `正在载入模型　${n} / ${total}`
     })
     if (id !== launchId) return
-    sim = new Session(mode, layout, (e, d) => audio.play(e, d))
+    if (mode === 'ghost') lastGhost = selectedGhost
+    sim = new Session(mode, layout, (e, d) => audio.play(e, d), {
+      seed,
+      ghostType: selectedGhost,
+      withFriends: settings.withFriends,
+    })
     hud = new Hud(sim)
     engine.bind(sim, settings)
     engine.draw()
@@ -198,7 +260,7 @@ async function choose(mode, testing = false) {
     $('loading').hidden = true
     audio.ambience(true)
     prevTime = performance.now()
-    lastInput = 0
+    lastInput = -Infinity
     animation = requestAnimationFrame(tick)
   } catch (err) {
     if (id !== launchId) return
@@ -211,14 +273,14 @@ async function choose(mode, testing = false) {
 }
 function tick(now) {
   if (!sim || view !== 'playing') return
-  const elapsed = Math.max(0, (now - prevTime) * 0.001)
+  const elapsed = fixedStep ? 1 / 30 : Math.max(0, (now - prevTime) * 0.001)
   prevTime = now
   const keys = sim.heldKeys
   const dx = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'))
   const dy = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'))
   if (dx || dy) {
     sim.look(dx * 1.89 * Math.min(elapsed, 0.11), dy * 1.54 * Math.min(elapsed, 0.11))
-    lastInput = now
+    lastInput = fixedStep ? sim.time * 1000 : now
   }
   let timeLeft = Math.min(0.24, elapsed)
   while (timeLeft > 0) {
@@ -230,7 +292,7 @@ function tick(now) {
     finished()
     return
   }
-  engine.adapt(elapsed, sim.moving || lastInput + 670 > now)
+  engine.adapt(elapsed, sim.moving || lastInput + 670 > (fixedStep ? sim.time * 1000 : now))
   engine.draw()
   hud.update(engine.camera)
   animation = requestAnimationFrame(tick)
@@ -240,14 +302,14 @@ document.addEventListener('pointerlockchange', () => {
   if (locked && !yes && (view === 'playing' || view === 'loading')) back()
   locked = yes
 })
-document.addEventListener('mousemove', event => {
+document.addEventListener('mousemove', (event) => {
   if (view !== 'playing' || (!locked && !drag)) return
   if (!event.movementX && !event.movementY) return
   const f = 0.00227 * settings.sensitivity
   sim.look(event.movementX * f, event.movementY * f)
-  lastInput = performance.now()
+  lastInput = fixedStep ? sim.time * 1000 : performance.now()
 })
-canvas.onmousedown = e => {
+canvas.onmousedown = (e) => {
   if (view !== 'playing') return
   if (!locked) {
     drag = true
@@ -256,12 +318,21 @@ canvas.onmousedown = e => {
   }
   sim.action('Mouse' + e.button)
 }
-window.addEventListener('mouseup', e => {
+window.addEventListener('mouseup', (e) => {
   if (sim && e.button === 2) sim.focus = false
   drag = false
 })
-canvas.oncontextmenu = e => e.preventDefault()
-document.addEventListener('keydown', e => {
+canvas.oncontextmenu = (e) => e.preventDefault()
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    if (view !== 'playing' || !sim.asGhost) return
+    e.preventDefault()
+    sim.action(e.deltaY > 0 ? 'BracketRight' : 'BracketLeft')
+  },
+  { passive: false }
+)
+document.addEventListener('keydown', (e) => {
   if (!$('dialog').hidden) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -302,40 +373,12 @@ document.addEventListener('keydown', e => {
   sim.heldKeys.add(e.code)
   if (!e.repeat) sim.action(e.code)
 })
-document.addEventListener('keyup', e => sim?.heldKeys.delete(e.code))
+document.addEventListener('keyup', (e) => sim?.heldKeys.delete(e.code))
 window.addEventListener('blur', clearKeys)
 window.addEventListener('resize', () => {
   if (sim) engine.resize()
   if (view === 'editor') editor?.resize()
 })
-// Read-only entry point used by the local browser playthroughs.
-export const getSession = () => sim
-
-// Dev-only recording metadata. Never return a reference to the live simulation,
-// props, renderer, or camera. Each snapshot can safely be kept across frames.
 if (import.meta.env.DEV) {
-  Object.defineProperty(window, '__house', {
-    get() {
-      if (!sim) return Object.freeze({ view })
-      const { player, visitor, time, mode, ambush, hidden, progress, route } = sim
-      const { position, rotation, fov, aspect } = engine.camera
-      return Object.freeze({
-        view, time, mode, progress, hidden, length: route.length,
-        player: Object.freeze({ ...player }),
-        visitor: Object.freeze({ ...visitor }),
-        camera: Object.freeze({
-          x: position.x, y: position.y, z: position.z,
-          pitch: rotation.x, yaw: rotation.y, roll: rotation.z, fov, aspect,
-        }),
-        frame: engine.frame,
-        doors: Object.freeze([...sim.gateOpen]),
-        ambush: ambush && Object.freeze({
-          elapsed: ambush.elapsed, crawl: ambush.crawl, source: ambush.item?.id,
-        }),
-        props: Object.freeze(sim.props.map(({ id, kind, x, z, turn, open, active, reveal }) =>
-          Object.freeze({ id, kind, x, z, turn, open, active, reveal })
-        )),
-      })
-    },
-  })
+  Object.defineProperty(window, '__house', { get: () => snapshot(view, sim, engine) })
 }

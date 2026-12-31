@@ -1,8 +1,21 @@
 // The driver reads the current game in development builds. Steering and movement go through normal controls.
 export async function attachDriver(page) {
   await page.evaluate(async () => {
-    const mod = await import(document.querySelector('script[src*="/src/main.js"]').src)
-    window.session = mod.getSession
+    // Rebuild a read-only view from public data. The driver never imports the game entry point.
+    const { Route } = await import(new URL('src/route.js', location.href).href)
+    window.session = () => {
+      const g = window.__house
+      if (!g?.mode) return null
+      const byId = new Map(g.props.map((p) => [p.id, p]))
+      return {
+        ...g,
+        byId,
+        hunter: { ...g.hunter, target: byId.get(g.hunter.target) },
+        warp: g.cooldowns.warp,
+        traps: g.props.filter((p) => p.type === 'trap'),
+        route: new Route(g.route, []),
+      }
+    }
     window.aim = (target, height) => {
       const p = session().player
       const dist = Math.hypot(target.x - p.x, target.z - p.z)
@@ -24,7 +37,7 @@ export async function attachDriver(page) {
         time: g.time,
         at: g.progress,
         d: g.visitor.d,
-        triggered: g.traps.filter(o => o.used).map(o => o.kind),
+        triggered: g.traps.filter((o) => o.used).map((o) => o.kind),
         scares: g.hunter.phase,
       }
     }

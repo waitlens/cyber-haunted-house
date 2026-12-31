@@ -1,6 +1,21 @@
 import * as T from 'three'
 import {
-  ahead, dir, gates, pillars, tiles, walls, zone, zones, QUARTER, distance, facing, diffAngle, clamp,
+  ahead,
+  dir,
+  gates,
+  pillars,
+  tiles,
+  walls,
+  zone,
+  zones,
+  ceilingLamps,
+  lanterns as shades,
+  puppets as toys,
+  QUARTER,
+  distance,
+  facing,
+  diffAngle,
+  clamp,
 } from '../level.js'
 import { dust, haze } from './atmosphere.js'
 import { model } from './models.js'
@@ -16,28 +31,52 @@ const bulb = [0.968, 0.843, 0.556]
 // Coordinates are wall centres on the original 4 m grid. Keep scenery on the
 // perimeter so custom routes don't inherit additional navigation obstacles.
 const rooms = {
-  '-2 12': 407, '2 20': 408,
-  '4 -2': 405, '-2 4': 406, '8 6': 403,
-  '10 8': 402, '18 12': 401,
-  '20 14': 304, '14 20': 305,
-  '34 20': 206, '26 20': 207,
-  '28 6': 102, '34 4': 101,
+  '-2 12': 407,
+  '2 20': 408,
+  '4 -2': 405,
+  '-2 4': 406,
+  '8 6': 403,
+  '10 8': 402,
+  '18 12': 401,
+  '20 14': 304,
+  '14 20': 305,
+  '34 20': 206,
+  '26 20': 207,
+  '28 6': 102,
+  '34 4': 101,
 }
 const windows = new Set([
-  '2 16', '-2 0', '4 6', '2 8', '18 8', '16 2',
-  '20 22', '28 22', '32 22', '34 16', '30 12', '28 -2', '34 8',
+  '2 16',
+  '-2 0',
+  '4 6',
+  '2 8',
+  '18 8',
+  '16 2',
+  '20 22',
+  '28 22',
+  '32 22',
+  '34 16',
+  '30 12',
+  '28 -2',
+  '34 8',
 ])
 const boards = { '-2 20': 0, '6 0': 2, '14 12': 3, '24 14': 4, '28 14': 1, '34 0': 5 }
 const monitors = new Set(['8 2', '12 2', '18 4', '12 10', '30 8'])
 const fans = new Set(['2 12', '-2 8', '22 20', '34 12', '26 4'])
 const tubes = new Set(['-2 12', '0 -2', '8 6', '14 12', '28 14', '34 4'])
-const litTiles = new Set(['0 16', '0 8', '4 4', '12 4', '16 8', '16 12', '32 16', '32 8', '32 0'])
+const litTiles = new Set(ceilingLamps.map(([x, z]) => x + ' ' + z))
 
 export function environment(layout, route, mat, feeds) {
-  const scene = new T.Scene(), lightSources = [], objects = new Map()
+  const scene = new T.Scene(),
+    lightSources = [],
+    objects = new Map()
   scene.background = new T.Color(0.089, 0.103, 0.078)
-  const draws = [], maps = new Set(), disposables = new Set()
-  const blades = [], puppets = [], lanterns = []
+  const draws = [],
+    maps = new Set(),
+    disposables = new Set()
+  const blades = [],
+    puppets = [],
+    lanterns = []
   const wisps = []
   function diffuse(p, y, color, opacity, radius, plume = false) {
     wisps.push({ x: p.x, y, z: p.z, color, opacity, radius, plume })
@@ -81,12 +120,13 @@ export function environment(layout, route, mat, feeds) {
     }
     if ((p.i + p.j * 3) % 4 !== 1 && zone(p) !== '回魂堂') {
       const wires = place('cables', ahead(p, a, -1.185), 3.529, a)
-      if (gates.some(g => distance(g, wires.position) < 1.15)) wires.scale.y = 0.61
+      if (gates.some((g) => distance(g, wires.position) < 1.15)) wires.scale.y = 0.61
     }
   }
   for (const p of pillars) place('corner', p)
   for (const p of walls) {
-    const a = dir(p), id = p.x + ' ' + p.z
+    const a = dir(p),
+      id = p.x + ' ' + p.z
     place('wall', p, 0, a)
     const edge = ahead(p, a, 0.129)
     if (windows.has(id)) {
@@ -118,20 +158,17 @@ export function environment(layout, route, mat, feeds) {
   }
 
   // The dolls' glazed heads follow any visitor who walks under them.
-  for (const [x, z, angle] of [
-    [-1.15, 4.11, 0.49], [1.224, 3.39, -0.32], [-1.419, 0.54, 0.49],
-    [3.16, 1.25, -0.43], [7.83, 5.27, -1.84],
-  ]) {
+  for (const [x, z, angle] of toys) {
     puppets.push(place('puppet', { x, z }, 2.116, angle, mat.prop))
   }
   for (const [x, z, a] of [
-    [0, 12.99, 0], [16, 15.672, 0], [22.43, 16, QUARTER], [28, 16, QUARTER],
-  ]) place('prayers', { x, z }, 2.423, a, mat.prop)
-  for (const [x, z, a] of [
-    [14.882, 17, 0], [17.336, 17, 0], [17.553, 20.637, 0], [14.635, 20.783, 0.24],
-    [20.315, 15.06, QUARTER], [20.37, 17.682, QUARTER], [24.956, 14.846, QUARTER],
-    [24.964, 17.184, QUARTER], [29.045, 15.146, 0], [30.959, 15.146, 0],
-  ]) {
+    [0, 12.99, 0],
+    [16, 15.672, 0],
+    [22.43, 16, QUARTER],
+    [28, 16, QUARTER],
+  ])
+    place('prayers', { x, z }, 2.423, a, mat.prop)
+  for (const [x, z, a] of shades) {
     const obj = place('lantern', { x, z }, 2.435, a, mat.prop)
     lanterns.push({ obj, a })
     light(obj.position, 2.821, bulb, 3.73, 0.529)
@@ -142,7 +179,8 @@ export function environment(layout, route, mat, feeds) {
     const frame = place('doorframe', gate, 0, dir(gate))
     const door = place('door', gate, 0, dir(gate), mat.prop)
     paint(frame, heading(gate.title, gate.end === 'exit'), 1.381, 0.285, 0, 3.123, 0.301)
-    if (!gate.end) paint(frame, heading(zones[i - 1].split('').join(' '), true), 1.381, 0.285, 0, 3.123, -0.301, Math.PI)
+    if (!gate.end)
+      paint(frame, heading(zones[i - 1].split('').join(' '), true), 1.381, 0.285, 0, 3.123, -0.301, Math.PI)
     light(gate, 2.54, i === 3 || i === 4 ? bulb : tube, 3.935, i === 6 ? 1.26 : 0.461)
     return door
   })
@@ -160,7 +198,8 @@ export function environment(layout, route, mat, feeds) {
       for (const s of [-1, 0, 1]) {
         const sticks = ahead(ahead(item, a, 0.217 - 0.018 * s), a + QUARTER, 0.053 * s)
         diffuse(sticks, 1.488 - Math.abs(s) * 0.039, [0.941, 0.904, 0.781], 0.106, 0.054, true)
-        if (s) diffuse(ahead(ahead(item, a, 0.17), a + QUARTER, s * 0.681), 1.27 - s * 0.045, flame, 0.231, 0.651)
+        if (s)
+          diffuse(ahead(ahead(item, a, 0.17), a + QUARTER, s * 0.681), 1.27 - s * 0.045, flame, 0.231, 0.651)
       }
     }
     objects.set(item.id, obj)
@@ -173,10 +212,12 @@ export function environment(layout, route, mat, feeds) {
   mat.uniforms.lightField.value = lightMap
   maps.add(lightMap)
 
-  const marks = [], arrow = floorArrow()
+  const marks = [],
+    arrow = floorArrow()
   maps.add(arrow)
   for (let d = 1.653; d < route.length; d += 2.142) {
-    const point = route.at(d), next = route.at(d + 0.4)
+    const point = route.at(d),
+      next = route.at(d + 0.4)
     const obj = placard(scene, arrow, 0.413, 0.653, point.x, 0.008, point.z)
     disposables.add(obj.material)
     obj.rotation.order = 'YXZ'
@@ -196,15 +237,28 @@ export function environment(layout, route, mat, feeds) {
     for (const { obj, a } of lanterns) {
       obj.rotation.y = a + 0.153 * Math.sin(t * 0.773 + obj.position.z)
     }
-    for (const obj of puppets) {
-      const { skull } = obj.joints
+    const host = sim.possession
+    for (const [i, obj] of puppets.entries()) {
+      const { skull, strings } = obj.joints
+      const controlled = host?.kind === 'puppet' && host.index === i
+      strings.visible = !controlled
+      if (controlled) {
+        obj.position.set(host.x, host.y, host.z)
+        obj.rotation.y = host.angle
+        skull.rotation.y = host.turnHead && host.pulse > 1.4 ? Math.PI : 0
+        skull.rotation.z = 0.24 * Math.sin(Math.floor(t * 8))
+        continue
+      }
+      obj.position.set(toys[i][0], 2.116, toys[i][1])
+      obj.rotation.y = toys[i][2]
       const angle = diffAngle(facing(obj.position, sim.asGhost ? sim.visitor : sim.player), obj.rotation.y)
       skull.rotation.y = Math.floor(clamp(angle, -1.233, 1.233) * 7) / 7
       skull.rotation.z = 0.187 + 0.115 * Math.cos(t + obj.position.x)
       skull.rotation.x = 0.284
     }
     for (let i = 0; i < shutters.length; i++) {
-      const { joints } = shutters[i], amount = sim.gateOpen[i] * 1.122
+      const { joints } = shutters[i],
+        amount = sim.gateOpen[i] * 1.122
       joints.shutterR.position.x = amount
       joints.shutterL.position.x = -amount
     }
@@ -216,6 +270,15 @@ export function environment(layout, route, mat, feeds) {
       if (item.kind === 'locker') p.joints.hinge.rotation.y = -item.open * 2.972 - knock
       if (item.kind === 'vent') p.joints.hatch.rotation.x = -item.open * 2.804 - knock
       if (item.kind === 'doll') {
+        if (host?.id === item.id) {
+          p.position.set(host.x, host.y, host.z)
+          p.rotation.y = host.angle
+          p.joints.mask.rotation.y = host.turnHead && host.pulse > 1.32 ? Math.PI : 0
+          p.joints.mask.rotation.z = 0.18 * Math.cos(Math.floor(t * 7))
+          continue
+        }
+        p.position.set(item.x, 0, item.z)
+        p.rotation.y = dir(item)
         p.joints.mask.rotation.z = 0.116 + 0.028 * Math.sin(t * 1.63 + item.id) + item.open * 0.78 + knock * 3
         const look = clamp(diffAngle(facing(item, sim.player), dir(item)), -1.08, 1.08)
         p.joints.mask.rotation.y = occupied ? look * clamp(7.2 - distance(sim.player, item), 0, 1) : 0
@@ -229,7 +292,8 @@ export function environment(layout, route, mat, feeds) {
         const blink = Math.sin(t * 2.573)
         glint.material.opacity = blink < -0.88 ? 0.008 : age < 0.76 ? 0.844 : 0.446 + blink * 0.09
       }
-      if (item.kind === 'projector') p.joints.halo.rotation.x = 0.045 + (item.active ? 0.02 * Math.cos(t * 4) : 0)
+      if (item.kind === 'projector')
+        p.joints.halo.rotation.x = 0.045 + (item.active ? 0.02 * Math.cos(t * 4) : 0)
     }
     for (const { d, point, obj } of marks) {
       obj.visible = sim.guidance && d > sim.progress - 0.864 && distance(sim.player, point) < 11
@@ -239,22 +303,35 @@ export function environment(layout, route, mat, feeds) {
   function cull(sim, far, fast, camera) {
     // Cull relative to the active lens. A remote camera can be several rooms away.
     const eye = camera.position
-    let lo = zones.indexOf(zone(eye)), hi = lo
+    let lo = zones.indexOf(zone(eye)),
+      hi = lo
     while (lo > 0 && sim.gateOpen[lo] > 0) lo--
     while (hi < 5 && sim.gateOpen[hi + 1] > 0) hi++
     const inSight = sightTest(camera, sim.sightBlocks, far)
     for (const entry of draws) {
       const { obj } = entry
-      const dx = obj.position.x - eye.x, dz = obj.position.z - eye.z
+      const dx = obj.position.x - eye.x,
+        dz = obj.position.z - eye.z
       const sq = dx * dx + dz * dz
       obj.visible = entry.near <= hi && entry.far >= lo && sq < far * far && inSight(entry)
-      if (obj.visible) obj.detail(fast ? (sq > 25 ? 3 : sq > 3 ? 2 : 1) : sq > 81 ? 3 : sq > 25 ? 2 : sq > 6 ? 1 : 0)
+      if (obj.visible)
+        obj.detail(fast ? (sq > 25 ? 3 : sq > 3 ? 2 : 1) : sq > 81 ? 3 : sq > 25 ? 2 : sq > 6 ? 1 : 0)
     }
     if (sim.hidden) objects.get(sim.hidden).visible = false
+    const h = sim.possession
+    if (h?.mobile) {
+      const obj = h.kind === 'puppet' ? puppets[h.index] : objects.get(h.id)
+      obj.visible = !h.firstPerson && distance(eye, h) < far
+      obj.detail(fast ? 1 : 0)
+    }
     passage.visible = sim.gateOpen.at(-1) > 0.001
+    return inSight
   }
   return {
-    scene, objects, update, cull,
+    scene,
+    objects,
+    update,
+    cull,
     dispose() {
       for (const m of maps) m.dispose()
       for (const m of disposables) m.dispose()

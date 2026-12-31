@@ -8,6 +8,12 @@ try {
   await page.screenshot({ path: '/tmp/front.png' })
   for (const role of ['ghost', 'visitor']) {
     await page.click('#play-' + role)
+    if (role === 'ghost') {
+      await page.waitForSelector('#ghost-longhair')
+      await page.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())))
+      await page.screenshot({ path: '/tmp/cast.png' })
+      await page.click('#ghost-longhair')
+    }
     await page.waitForSelector('#hud .reticle', { timeout: 18000 })
     await page.waitForSelector('#loading', { state: 'hidden' })
     console.log('locked', await page.evaluate(() => document.pointerLockElement?.id))

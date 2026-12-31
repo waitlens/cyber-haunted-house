@@ -355,7 +355,7 @@ def preview(name,view):
     dress_materials()
     base=material('Backdrop','464338',.84,0)
     # A shallow cyclorama behind the turntable avoids a hard horizon.
-    floor={'floor':-.17,'monitor':-.24,'window':-1.09,'notice':-.76,'grip':-.44,'claw':-.29,'ceiling':-8,'tube':-.47,'sign':-.87,
+    floor={'floor':-.17,'monitor':-.24,'window':-1.09,'notice':-.76,'grip':-.44,'claw':-.29,'paper_hand':-.32,'crawler_hand':-.32,'ceiling':-8,'tube':-.47,'sign':-.87,
            'lamp':-3.2,'cables':-3.3,'puppet':-.5,'prayers':-.8,'lantern':-.32}.get(name,-.009)
     back=V((aim[0]-c[0],aim[1]-c[1],0)).normalized()
     side=back.cross(Z)

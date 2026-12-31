@@ -7,10 +7,11 @@ const noise = () => random() * 2 - 1
 
 // Damped resonators model a small cavity, a floorboard, or a vocal tract.
 function resonator(hz, width) {
-  const r = exp(-Math.PI * width / rate)
-  const a = 2 * r * cos(tau * hz / rate)
-  let u = 0, v = 0
-  return x => {
+  const r = exp((-Math.PI * width) / rate)
+  const a = 2 * r * cos((tau * hz) / rate)
+  let u = 0,
+    v = 0
+  return (x) => {
     const y = (1 - r) * x + a * u - r * r * v
     v = u
     u = y
@@ -42,8 +43,8 @@ function clip(name) {
     let phase = 0
     const hz = (540 + 373 * random()) * scale
     rustle(at, 0.065, 3860, 0.129, 1610, 0.001)
-    add(at, 0.143, (t, u) => {
-      phase += tau * hz / rate * (0.73 + 0.57 * (1 - exp(-31 * t)))
+    add(at, 0.143, (t) => {
+      phase += ((tau * hz) / rate) * (0.73 + 0.57 * (1 - exp(-31 * t)))
       return sin(phase) * min(1, t * 591) * exp(-50 * t) * 0.111
     })
     rustle(at + 0.019, 0.216, 481, 0.018, 343)
@@ -53,7 +54,9 @@ function clip(name) {
     const low = resonator(179 + noise() * 30, 29)
     const mid = resonator(484 + noise() * 56, 37)
     const high = resonator(1260, 193)
-    let next = 0, friction = 0, spike = 0
+    let next = 0,
+      friction = 0,
+      spike = 0
     add(at, len, (t, u) => {
       if (t >= next) {
         spike = 0.63 + random()
@@ -62,19 +65,26 @@ function clip(name) {
       friction = 0.87 * friction + 0.13 * noise()
       spike *= 0.76
       const x = friction + spike
-      return (low(x) * 0.18 + mid(x) * 0.31 + high(x) * 0.19) *
-        sin(Math.PI * u) ** 0.7 * (0.66 + 0.34 * sin(t * 32 + sin(t * 11)))
+      return (
+        (low(x) * 0.18 + mid(x) * 0.31 + high(x) * 0.19) *
+        sin(Math.PI * u) ** 0.7 *
+        (0.66 + 0.34 * sin(t * 32 + sin(t * 11)))
+      )
     })
   }
 
   // Irregular glottal closures excite three formants. Unvoiced syllables use
   // the same tract with an air stream instead of pulses.
   function voice(at, duration, kind, gain) {
-    const rasp = kind === 'rattle', breath = kind === 'whisper'
+    const rasp = kind === 'rattle',
+      breath = kind === 'whisper'
     const a = resonator(rasp ? 429 : 782, rasp ? 96 : 138)
     const b = resonator(breath ? 2005 : 1247, 166)
     const c = resonator(2812, 249)
-    let next = 0, closure = 0, amplitude = 0, previous = 0
+    let next = 0,
+      closure = 0,
+      amplitude = 0,
+      previous = 0
     add(at, duration, (t, u) => {
       if (t >= next) {
         const pitch = rasp
@@ -97,18 +107,67 @@ function clip(name) {
   switch (name) {
     case 'hum': {
       // The electrical cabinet and air in the ducts. Integer cycles at the loop seam.
-      const vent = resonator(77, 87), air = resonator(322, 266)
+      const vent = resonator(77, 87),
+        air = resonator(322, 266)
       add(0, 6, (t, u) => {
         const fade = min(1, u * 23, (1 - u) * 23)
         const current = 0.071 * sin(50 * tau * t) + 0.021 * sin(100 * tau * t + sin(tau * u * 4))
-        return (current + 0.016 * sin(299 * tau * u)) * (0.78 + 0.14 * cos(u * 3 * tau)) +
+        return (
+          (current + 0.016 * sin(299 * tau * u)) * (0.78 + 0.14 * cos(u * 3 * tau)) +
           fade * (0.006 * vent(noise()) + 0.013 * air(noise()))
+        )
       })
       break
     }
     case 'drop':
       drop(0, 1)
       if (random() < 0.58) drop(0.17 + random() * 0.49, 0.761)
+      break
+    case 'drips':
+    case 'hair':
+      for (const t of [0, 0.17, 0.59, 0.74, 1.29]) drop(t, 0.65 + 0.27 * t)
+      rustle(0, 1.36, 3754, 0.045, 2178, 0.45)
+      if (name === 'hair') {
+        creak(0.21, 0.48)
+        voice(0.13, 1.37, 'whisper', 0.34)
+      }
+      break
+    case 'paper':
+      for (let i = 0; i < 13; i++) {
+        rustle(0.04 * i, 0.11, 2603 + 572 * noise(), 0.092, 1670, 0.004)
+      }
+      rustle(0.09, 0.52, 981, 0.064, 549, 0.118)
+      break
+    case 'knock':
+      for (const t of [0, 0.246, 0.92]) {
+        knock(t, 1.3, 0.74)
+        rustle(t + 0.012, 0.403, 157, 0.074, 64, 0.008)
+      }
+      break
+    case 'slam':
+      rustle(0, 0.18, 461, 0.24, 251, 0.138)
+      knock(0.119, 1.55, 0.62)
+      knock(0.202, 0.74)
+      rustle(0.118, 0.633, 93, 0.067, 37)
+      break
+    case 'lock':
+      knock(0, 0.97, 1.72)
+      knock(0.16, 0.88, 1.46)
+      creak(0.18, 0.21)
+      break
+    case 'phase':
+      rustle(0, 0.72, 163, 0.094, 97, 0.37)
+      voice(0, 0.85, 'whisper', 0.23)
+      rustle(0.61, 0.41, 2616, 0.18, 846, 0.071)
+      break
+    case 'call':
+      voice(0, 0.319, 'cry', 0.43)
+      voice(0.32, 0.437, 'cry', 0.49)
+      break
+    case 'rattle':
+      knock(0, 0.51, 1.41)
+      voice(0.045, 1.73, 'rattle', 0.634)
+      voice(0.709, 1.4, 'whisper', 0.24)
       break
     case 'step':
     case 'barefoot': {
@@ -228,8 +287,13 @@ export class Effects {
     // A shared pair of dark early reflections. No polling or repeating event timers.
     this.room = c.createGain()
     this.room.connect(this.out)
-    for (const [delay, pan] of [[0.073, -0.7], [0.127, 0.61]]) {
-      const tap = c.createDelay(0.16), damp = c.createBiquadFilter(), echo = c.createGain()
+    for (const [delay, pan] of [
+      [0.073, -0.7],
+      [0.127, 0.61],
+    ]) {
+      const tap = c.createDelay(0.16),
+        damp = c.createBiquadFilter(),
+        echo = c.createGain()
       tap.delayTime.value = delay
       damp.type = 'lowpass'
       damp.frequency.value = 2492
@@ -245,9 +309,8 @@ export class Effects {
     this.apply()
   }
   apply() {
-    if (this.ctx) this.out.gain.setTargetAtTime(
-      this.settings.sound ? this.settings.volume : 0, this.ctx.currentTime, 0.018
-    )
+    if (this.ctx)
+      this.out.gain.setTargetAtTime(this.settings.sound ? this.settings.volume : 0, this.ctx.currentTime, 0.018)
   }
   sample(name, period = 0) {
     // Reuse the silence-padded loops between sessions as well as the one-shots.
@@ -263,7 +326,8 @@ export class Effects {
   }
   ambience(on) {
     if (!this.ctx) return
-    const c = this.ctx, now = c.currentTime
+    const c = this.ctx,
+      now = c.currentTime
     if (this.scene) {
       this.scene.gain.cancelScheduledValues(now)
       this.scene.gain.setTargetAtTime(0, now, 0.067)
@@ -278,8 +342,11 @@ export class Effects {
     this.scene.gain.setTargetAtTime(1, now, 0.527)
     // Independent long loops, so a second drip doesn't predict the next creak.
     for (const [name, gap, pan, gain] of [
-      ['hum', 0, 0, 0.43], ['drop', 5.109, -0.58, 0.46], ['drop', 8.734, 0.73, 0.32],
-      ['creak', 13.972, -0.31, 0.25], ['whisper', 19.394, 0.46, 0.41],
+      ['hum', 0, 0, 0.43],
+      ['drop', 5.109, -0.58, 0.46],
+      ['drop', 8.734, 0.73, 0.32],
+      ['creak', 13.972, -0.31, 0.25],
+      ['whisper', 19.394, 0.46, 0.41],
     ]) {
       const source = c.createBufferSource()
       source.buffer = this.sample(name, gap)
@@ -291,7 +358,8 @@ export class Effects {
     }
   }
   connect(source, gain, pan) {
-    const c = this.ctx, volume = c.createGain()
+    const c = this.ctx,
+      volume = c.createGain()
     volume.gain.value = gain
     source.connect(volume)
     if (pan && c.createStereoPanner) {

@@ -6,7 +6,7 @@ export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${TMPDIR:-/tmp}/cyber-house-blender}"
 export XDG_CONFIG_HOME="$XDG_CACHE_HOME/config"
 mkdir -p public/models blender/previews public/art/props
 python3 tools/surfaces.py
-for script in architecture props people ghost phone setpieces venue; do
+for script in architecture props people ghost residents phone setpieces venue; do
   blender -b -t "${BLENDER_THREADS:-6}" --python-exit-code 1 --python "blender/$script.py"
 done
 for model in locker vent doll projector tv strobe scanner cart altar well umbrella desk; do
@@ -14,6 +14,7 @@ for model in locker vent doll projector tv strobe scanner cart altar well umbrel
     -vf 'scale=180:180:flags=lanczos,pad=300:180:60:0,fillborders=left=60:right=60:mode=smear' \
     -c:v libwebp -quality 90 "public/art/props/$model.webp"
 done
+bash tools/portraits.sh
 python3 tools/contact_sheet.py
 if [[ "${1:-}" == "--cover" ]]; then
   python3 tools/wordmark.py

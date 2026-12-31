@@ -5,7 +5,7 @@ import { worldMaterials, post } from './materials.js'
 import { environment } from './environment.js'
 import { Characters } from './characters.js'
 import { Recordings } from './recordings.js'
-import { clamp } from '../level.js'
+import { clamp, pointBlocked, onPlan } from '../level.js'
 
 export { loadModels }
 export class Engine {
@@ -32,7 +32,8 @@ export class Engine {
     this.frame = 0
     const gl = this.renderer.getContext(),
       info = gl.getExtension('WEBGL_debug_renderer_info')
-    this.software = !!info && /swiftshader|llvmpipe|software/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    this.software =
+      !!info && /swiftshader|llvmpipe|software/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
     if (this.software) {
       this.grime.minFilter = T.LinearMipmapNearestFilter
       this.renderer.setOpaqueSort(
@@ -50,11 +51,12 @@ export class Engine {
       this.palettes.set(economy, mat)
     }
     this.mat = this.palettes.get(economy)
-    this.feeds = new Recordings(this.mat)
+    if (game.asGhost) this.post.preparePhase(this.renderer)
+    this.feeds = new Recordings(this.mat, game.ghost)
     this.post.uniforms.surveillance.value = this.feeds.video.texture
     this.env = environment(game.layout, game.route, this.mat, this.feeds)
     this.env.scene.add(this.camera)
-    this.characters = new Characters(this.env.scene, this.camera, this.mat, game.asGhost, this.post.target.texture)
+    this.characters = new Characters(this.env.scene, this.camera, this.mat, game, this.post.target.texture)
     this.sim = game
     this.frame = 0
     this.lastMirror = -1
@@ -108,21 +110,30 @@ export class Engine {
   }
   draw() {
     const { sim: game, camera: cam, renderer: r, env, settings, mat, mirrorCamera: mc } = this
-    const { player: p, time: t, visitor: v } = game
+    const { eye: p, time: t } = game
+    const v = game.apparition?.guest
+      ? game.guests[game.apparition.guest - 1]
+      : game.asGhost
+        ? game.subject
+        : game.visitor
     const shake = settings.shake ? 1 : 0,
       reduced = !!settings.reduceFlash
     const bob = Math.sin(game.stride) * game.speed * 0.0043
     const impact = (game.shock * 0.016 + game.strike * 0.029) * shake
-    const crawl = game.ambush?.crawl ? Math.sin(Math.PI * game.ambush.elapsed / game.ambush.duration) : 0
-    cam.position.set(p.x, p.y + bob * shake, p.z)
+    const crawl = game.ambush?.crawl ? Math.sin((Math.PI * game.ambush.elapsed) / game.ambush.duration) : 0
+    // In a solid wall retain the last interior image, then dissolve through
+    // it. Never show a cutaway of the unmodelled outside of the building.
+    const inWall = game.phase && (!onPlan(p) || pointBlocked(p, game.walkBlocks, 0.15))
+    const lens = inWall ? (game.phase.elapsed * 2 < game.phase.duration ? game.phase.from : game.phase.to) : p
+    cam.position.set(lens.x, p.y + bob * shake, lens.z)
     cam.rotation.set(
       p.pitch + impact * Math.sin(t * 43) - 0.341 * crawl * shake * clamp(1 + p.pitch * 1.2, 0, 1),
       p.yaw + impact * Math.cos(t * 51),
-      shake * bob * 0.411 + impact * Math.sin(t * 41)
+      (p.roll || 0) + shake * bob * 0.411 + impact * Math.sin(t * 41)
     )
     const fast = settings.quality === 'low' || this.scaleDown
-    env.cull(game, 17.3, fast, cam)
     env.update(game)
+    const inSight = env.cull(game, 17.3, fast, cam)
     const u = mat.uniforms,
       postU = this.post.uniforms
     u.time.value = postU.time.value = t
@@ -135,6 +146,13 @@ export class Engine {
     const age = 3.4 - game.flicker
     const dark = game.flicker && ((age > 0.21 && age < 0.5) || (age > 1.48 && age < 1.73) || age > 2.787)
     u.mains.value = reduced ? (game.flicker ? 0.831 : 1) : dark || badContact ? 0.319 : 0.977 + hum * 0.021
+    for (let i = 0; i < 6; i++) {
+      const room = game.rooms[i]
+      const pulse = room.flicker && Math.sin(9 * t + i) + Math.sin(17 * t - 2 * i) < 0.38
+      const dim = room.off ? 0.045 : pulse ? (reduced ? 0.74 : 0.093) : 1
+      const power = i < 3 ? u.westPower : u.eastPower
+      power.value.setComponent(i % 3, dim)
+    }
     if (game.asGhost) {
       u.beamOrigin.value.set(v.x, 1.31, v.z)
       u.beamDir.value.set(Math.sin(v.angle), -0.173, Math.cos(v.angle)).normalize()
@@ -148,14 +166,16 @@ export class Engine {
     u.exposure.value = postU.exposure.value = settings.brightness
     postU.fear.value = game.fear
     postU.jump.value = game.shock
-    postU.interference.value = game.static
+    const phase = game.phase ? Math.sin((Math.PI * game.phase.elapsed) / game.phase.duration) : 0
+    postU.phase.value = phase
+    postU.interference.value = Math.max(game.static, phase * 0.84)
     postU.ar.value = clamp(game.ar, 0, 1)
     postU.reduced.value = reduced ? 1 : 0
-    this.characters.update(game, cam, shake, fast)
+    this.characters.update(game, cam, shake, fast, inSight)
     r.info.reset()
     if (this.feeds.update(r, game, env, this.characters, reduced, fast)) env.cull(game, 17.3, fast, cam)
     this.frame++
-    const reflections = settings.quality !== 'low' && !this.scaleDown && p.pitch < 0.76
+    const reflections = !game.phase && settings.quality !== 'low' && !this.scaleDown && p.pitch < 0.76
     u.reflections.value = reflections ? 1 : 0
     const cache =
       this.slow &&

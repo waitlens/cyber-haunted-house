@@ -1,17 +1,4 @@
-import {
-  gates,
-  propTypes,
-  END,
-  START,
-  tiles,
-  walls,
-  pillars,
-  dir,
-  QUARTER,
-  BOUNDS,
-  zone,
-  zones,
-} from './level.js'
+import { gates, propTypes, END, START, tiles, walls, pillars, dir, BOUNDS, zone, zones } from './level.js'
 
 const palette = { hide: '#922c23', trap: '#3c593f', scene: '#9c692a' }
 const font = '"Noto Serif CJK SC","Songti SC", SimSun,serif'
@@ -33,7 +20,7 @@ export function fitPlan(w, h, pad = 46, zoom = 1, dx = 0, dy = 0) {
     x,
     z,
     world: (u, v) => ({ x: (u - x) / scale, z: (v - z) / scale }),
-    screen: p => ({ x: x + p.x * scale, y: z + p.z * scale }),
+    screen: (p) => ({ x: x + p.x * scale, y: z + p.z * scale }),
   }
 }
 function line(g, x, z, u, v, color, width) {
@@ -188,9 +175,18 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     } else if (p.kind === 'well' || p.kind === 'umbrella') {
       circle(g, 0, 0, s * 0.819, null, color, 1.39 * pix)
       circle(g, 0, 0, s * 0.477, p.kind === 'well' ? color : null, color, pix)
-      if (p.kind === 'umbrella') for (let j = 0; j < 8; j++) {
-        line(g, 0, 0, Math.cos(j * Math.PI / 4) * s * 0.83, Math.sin(j * Math.PI / 4) * s * 0.83, color, pix)
-      }
+      if (p.kind === 'umbrella')
+        for (let j = 0; j < 8; j++) {
+          line(
+            g,
+            0,
+            0,
+            Math.cos((j * Math.PI) / 4) * s * 0.83,
+            Math.sin((j * Math.PI) / 4) * s * 0.83,
+            color,
+            pix
+          )
+        }
     } else if (p.kind === 'projector' || p.kind === 'desk') {
       g.strokeRect(-wide * 0.32, -0.34, wide * 0.64, 0.55)
       if (p.kind === 'projector') line(g, -0.148, 0.052, 0.126, -0.174, color, 1.25 * pix)
@@ -223,9 +219,24 @@ export function drawPlan(g, view, layout, route, opts = {}) {
     g.font = 'bold ' + Math.max(0.464, (edit ? 12 : 21) * pix) + 'px ' + font
     g.fillText(name, p.x, p.z + 1.999 * k)
   }
+  for (const v of opts.starts ?? []) {
+    circle(g, v.x, v.z, Math.max(0.371, 6 * pix), v.invalid ? '#54100a' : v.role.color, '#fff6df', pix)
+    g.font = 'bold ' + Math.max(0.48, 10 * pix) + 'px ' + font
+    g.fillStyle = '#fff6df'
+    g.fillText(v.role.name.at(-1), v.x, v.z)
+  }
   if (opts.player) {
     const p = opts.player
-    if (opts.guest) circle(g, opts.guest.x, opts.guest.z, 0.48, '#b67516', 'white', 2 * pix)
+    if (opts.origin) circle(g, opts.origin.x, opts.origin.z, 0.45, null, '#92261e', 3 * pix)
+    if (opts.sound) circle(g, opts.sound.x, opts.sound.z, 0.62, '#8b39252a', '#752819', 2 * pix)
+    for (const v of opts.guests ?? []) {
+      if (v.state === 'leave') continue
+      if (opts.tracked === v) circle(g, v.x, v.z, 0.64, null, '#812017', 3 * pix)
+      circle(g, v.x, v.z, 0.45, v.role.color, '#fff6df', 2 * pix)
+      g.font = 'bold ' + Math.max(0.51, 13 * pix) + 'px ' + font
+      g.fillStyle = '#fff6df'
+      g.fillText(v.name.at(-1), v.x, v.z)
+    }
     g.translate(p.x, p.z)
     g.rotate(-p.yaw)
     g.fillStyle = '#9d271f43'

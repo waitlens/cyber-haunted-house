@@ -2,7 +2,16 @@ import { $, key, toast } from './ui.js'
 import { icon } from './icons.js'
 import { modal } from './options.js'
 import { drawPlan, fitPlan } from './blueprint.js'
-import { plan, readLayout, saveLayout, MAX_PINS, MAX_PROPS, validLayout } from './route.js'
+import {
+  plan,
+  readLayout,
+  saveLayout,
+  MAX_PINS,
+  MAX_PROPS,
+  validLayout,
+  validStarts,
+  guestStarts,
+} from './route.js'
 import {
   propTypes,
   defaultLayout,
@@ -15,10 +24,12 @@ import {
   START,
   END,
 } from './level.js'
+import { ghosts, friends } from './cast.js'
+import { chooseCrew } from './crew.js'
 import './editor.css'
 
-const snap = a => Math.round(a * 20) / 20
-const copy = v => structuredClone(v)
+const snap = (a) => Math.round(a * 20) / 20
+const copy = (v) => structuredClone(v)
 const types = { hide: '藏身点', trap: '机关', scene: '陈设' }
 const directions = ['朝下', '朝右', '朝上', '朝左']
 const sym = (kind, size = 18) => icon(kind, size)
@@ -75,6 +86,7 @@ function markup() {
         <button id="redo" title="重做" aria-label="重做">${sym('reset', 19)}</button>
       </div>
       <div class="save-state"><i></i><span id="state-text"></span></div>
+      <button id="crew" title="角色与起点">${sym('visitor', 19)} 角色 <span id="crew-label"></span>${sym('down', 15)}</button>
       <div class="map-group zoom">
         <button id="smaller" aria-label="缩小">${sym('minus')}</button>
         <button id="fit" title="重置视图">100%</button>
@@ -143,6 +155,13 @@ export class Editor {
     }
     $('rotate').onclick = () => this.rotate()
     $('remove').onclick = () => this.remove()
+    $('crew').onclick = () =>
+      chooseCrew(this.layout, (draft, index) => {
+        this.commit(draft)
+        this.spawn = index
+        this.setTool(index == null ? 'select' : 'spawn')
+        if (index != null) toast('点击空地放置' + friends[index + 1].name + '，右键取消')
+      })
     $('try').onclick = () => {
       $('test-options').hidden = !$('test-options').hidden
     }
@@ -187,28 +206,28 @@ export class Editor {
       this.events.apply(stored)
       toast('已读取保存的布局')
     }
-    this.host.querySelectorAll('[data-tool]').forEach(b => (b.onclick = () => this.setTool(b.dataset.tool)))
+    this.host.querySelectorAll('[data-tool]').forEach((b) => (b.onclick = () => this.setTool(b.dataset.tool)))
     this.host.querySelectorAll('[data-kind]').forEach(
-      b =>
+      (b) =>
         (b.onclick = () => {
           this.setTool(this.kind === b.dataset.kind ? 'select' : 'place', b.dataset.kind)
         })
     )
     this.host.querySelectorAll('[data-play]').forEach(
-      b =>
+      (b) =>
         (b.onclick = () => {
           if (validLayout(this.layout)) this.events.play(b.dataset.play, this.layout)
           else toast('请先修正图纸中的无效位置或路线')
         })
     )
-    this.host.addEventListener('pointerdown', e => {
+    this.host.addEventListener('pointerdown', (e) => {
       if (!e.target.closest('.test-launch')) $('test-options').hidden = true
     })
     const canvas = this.canvas
-    canvas.oncontextmenu = e => e.preventDefault()
-    canvas.onpointerdown = e => this.pointerDown(e)
-    canvas.onpointermove = e => this.pointerMove(e)
-    canvas.onpointerup = e => this.pointerUp(e)
+    canvas.oncontextmenu = (e) => e.preventDefault()
+    canvas.onpointerdown = (e) => this.pointerDown(e)
+    canvas.onpointermove = (e) => this.pointerMove(e)
+    canvas.onpointerup = (e) => this.pointerUp(e)
     canvas.onpointercancel = () => {
       this.drag = this.preview = null
       this.paint()
@@ -222,7 +241,7 @@ export class Editor {
     }
     canvas.addEventListener(
       'wheel',
-      e => {
+      (e) => {
         e.preventDefault()
         this.changeZoom(e.deltaY > 0 ? -0.16 : 0.16, e.offsetX, e.offsetY)
       },
@@ -241,10 +260,13 @@ export class Editor {
   }
   analyze() {
     const { nav, route, blocked } = plan(this.layout)
+    this.nav = nav
+    this.validCrew = validStarts(this.layout, nav)
+    this.starts = route ? guestStarts(this.layout, nav, route) : []
     this.blocks = nav.blocks
     this.route = route
     this.blocked = blocked
-    this.nextId = Math.max(0, ...this.layout.props.map(p => p.id)) + 1
+    this.nextId = Math.max(0, ...this.layout.props.map((p) => p.id)) + 1
   }
   commit(layout) {
     if (JSON.stringify(layout) !== JSON.stringify(this.layout)) {
@@ -264,7 +286,7 @@ export class Editor {
     this.setTool('select')
   }
   get chosen() {
-    return this.layout.props.find(p => p.id === this.selected)
+    return this.layout.props.find((p) => p.id === this.selected)
   }
   empty(p) {
     return (
@@ -273,7 +295,7 @@ export class Editor {
   }
   hit(p) {
     const epsilon = Math.max(0.29, 6 / this.view.scale)
-    return this.layout.props.find(obj => {
+    return this.layout.props.find((obj) => {
       const b = boundsOf(obj)
       return (
         p.x > b.left - epsilon * 0.36 &&
@@ -283,8 +305,25 @@ export class Editor {
       )
     })
   }
+  hitGuest(p) {
+    if (this.tool !== 'select') return -1
+    return this.starts.slice(1).findIndex((q) => distance(p, q) < Math.max(0.38, 7 / this.view.scale))
+  }
+  placeGuest(index, p) {
+    const draft = copy(this.layout)
+    draft.spawns ??= []
+    while (draft.spawns.length <= index) draft.spawns.push(null)
+    draft.spawns[index] = { x: p.x, z: p.z }
+    if (!this.empty(p) || !validStarts(draft, this.nav)) {
+      toast('请给游客选择可到达的空地，避开门口和同伴')
+      this.sync()
+      return
+    }
+    this.setTool('select')
+    this.commit(draft)
+  }
   hitPin(p) {
-    return this.layout.waypoints.findIndex(q => distance(p, q) < Math.max(0.424, 9 / this.view.scale))
+    return this.layout.waypoints.findIndex((q) => distance(p, q) < Math.max(0.424, 9 / this.view.scale))
   }
   locate(e) {
     const b = this.canvas.getBoundingClientRect()
@@ -330,6 +369,13 @@ export class Editor {
         this.selected = item.id
         this.commit(draft)
       } else toast('这里放不下，请避开墙、推拉门、物体和路点')
+    } else if (this.tool === 'spawn') {
+      this.placeGuest(this.spawn, p)
+      return
+    } else if (this.hitGuest(p) >= 0 && pin < 0) {
+      this.pin = -1
+      this.selected = null
+      this.drag = { type: 'friend', index: this.hitGuest(p), start: p }
     } else if (pin >= 0) {
       this.pin = pin
       this.selected = null
@@ -367,6 +413,9 @@ export class Editor {
       this.dx = e.clientX - drag.ox
       this.dy = e.clientY - drag.oz
       this.reframe()
+    } else if (drag?.type === 'friend' || this.tool === 'spawn') {
+      this.invalid = !this.empty(p)
+      this.canvas.style.cursor = 'crosshair'
     } else if (drag?.type === 'pin') {
       if (distance(p, drag.start) > 0.09) {
         drag.point = { x: p.x, z: p.z }
@@ -380,13 +429,20 @@ export class Editor {
       const hit = this.hit(p),
         pin = this.hitPin(p)
       const hover = $('hover')
-      hover.hidden = !hit && pin < 0
+      const guest = this.hitGuest(p)
+      hover.hidden = !hit && pin < 0 && guest < 0
       if (!hover.hidden) {
-        hover.textContent = hit ? propTypes[hit.kind].name : '路点 ' + (pin + 1)
+        hover.textContent =
+          guest >= 0 && pin < 0
+            ? friends[guest + 1].name + ' · 拖动起点'
+            : hit
+              ? propTypes[hit.kind].name
+              : '路点 ' + (pin + 1)
         hover.style.left = clamp(p.u, 66, this.w - 66) + 'px'
         hover.style.top = Math.max(40, p.v) + 'px'
       }
-      this.canvas.style.cursor = this.tool === 'route' ? 'crosshair' : hit || pin >= 0 ? 'grab' : 'default'
+      this.canvas.style.cursor =
+        this.tool === 'route' ? 'crosshair' : hit || pin >= 0 || guest >= 0 ? 'grab' : 'default'
     }
     this.paint()
   }
@@ -396,6 +452,10 @@ export class Editor {
     if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId)
     const obj = this.preview
     this.drag = this.preview = null
+    if (drag.type === 'friend' && distance(this.locate(e), drag.start) > 0.09) {
+      this.placeGuest(drag.index, this.locate(e))
+      return
+    }
     if ((drag.type === 'item' && obj) || (drag.type === 'pin' && drag.point)) {
       if (this.invalid) {
         toast('位置受阻，已还原')
@@ -403,7 +463,7 @@ export class Editor {
         return
       }
       const draft = copy(this.layout)
-      if (obj) draft.props = draft.props.map(p => (p.id === obj.id ? obj : p))
+      if (obj) draft.props = draft.props.map((p) => (p.id === obj.id ? obj : p))
       else draft.waypoints[drag.pin] = drag.point
       this.commit(draft)
     } else this.sync()
@@ -417,7 +477,7 @@ export class Editor {
     }
     if (!this.chosen) return
     const draft = copy(this.layout),
-      obj = draft.props.find(p => p.id === this.selected)
+      obj = draft.props.find((p) => p.id === this.selected)
     obj.turn = (obj.turn + 3) % 4
     if (!canPlace(obj, draft)) {
       toast('旋转后会重叠，请先移到空地')
@@ -428,7 +488,7 @@ export class Editor {
   remove() {
     if (!this.selected && this.pin < 0) return
     const draft = copy(this.layout)
-    if (this.selected) draft.props = draft.props.filter(p => p.id !== this.selected)
+    if (this.selected) draft.props = draft.props.filter((p) => p.id !== this.selected)
     else draft.waypoints.splice(this.pin, 1)
     this.selected = null
     this.pin = -1
@@ -461,8 +521,12 @@ export class Editor {
   sync() {
     const obj = this.chosen,
       placing = this.tool === 'place'
-    const blocked = !this.route
-    this.host.querySelectorAll('[data-kind],[data-tool]').forEach(b => {
+    const blocked = !this.route || !this.validCrew
+    const spawning = this.tool === 'spawn'
+    $('crew-label').textContent =
+      ghosts[this.layout.ghostType ?? 'longhair'].name + ' · ' + (this.layout.guestCount ?? 3) + ' 人'
+    $('crew').classList.toggle('selected', spawning)
+    this.host.querySelectorAll('[data-kind],[data-tool]').forEach((b) => {
       const active = b.hasAttribute('data-tool') ? b.dataset.tool === this.tool : b.dataset.kind === this.kind
       b.classList.toggle('selected', active)
       b.setAttribute('aria-pressed', String(active))
@@ -481,32 +545,37 @@ export class Editor {
     $('state-text').textContent = title
     $('state-text').parentElement.classList.toggle('modified', title === '尚未保存')
     $('blocked').hidden = !blocked
-    if (blocked)
+    if (!this.validCrew) $('blocked').textContent = '游客起点被挡住了，请移动物件或在「角色」中重设起点'
+    else if (blocked)
       $('blocked').textContent =
         `无法到达${this.blocked === this.layout.waypoints.length ? '出口' : '路点 ' + (this.blocked + 1)}，请移动障碍或路点`
     const pin = this.pin,
       kind = placing ? this.kind : obj?.kind
-    const titleTag = kind
-      ? propTypes[kind].name
-      : pin >= 0
-        ? '路点 ' + (pin + 1)
-        : this.tool === 'route'
-          ? '绘制路线'
-          : '选择移动'
-    const body = placing
-      ? `点击放置 · ${directions[this.turn]} · 右键取消`
-      : obj
-        ? `${types[propTypes[obj.kind].type]} · ${directions[obj.turn]} · 拖动可移动`
-        : this.tool === 'route'
-          ? pin >= 0
-            ? '点击续画，拖动此点可调整位置'
-            : '点击空地添加路点，右键移除路点'
-          : pin >= 0
-            ? '拖动路点可调整游客路线'
-            : '点击选择物件，从道具库添加新物件'
+    const titleTag = spawning
+      ? '放置' + friends[this.spawn + 1].name
+      : kind
+        ? propTypes[kind].name
+        : pin >= 0
+          ? '路点 ' + (pin + 1)
+          : this.tool === 'route'
+            ? '绘制路线'
+            : '选择移动'
+    const body = spawning
+      ? '点击空地设置起点 · 右键取消'
+      : placing
+        ? `点击放置 · ${directions[this.turn]} · 右键取消`
+        : obj
+          ? `${types[propTypes[obj.kind].type]} · ${directions[obj.turn]} · 拖动可移动`
+          : this.tool === 'route'
+            ? pin >= 0
+              ? '点击续画，拖动此点可调整位置'
+              : '点击空地添加路点，右键移除路点'
+            : pin >= 0
+              ? '拖动路点可调整游客路线'
+              : '点击选择物件，从道具库添加新物件'
     $('edit-desc').innerHTML =
       `${sym(kind ?? (this.tool === 'route' || pin >= 0 ? 'route' : 'pointer'), 19)} <b>${titleTag}</b><span>${body}</span>`
-    this.canvas.style.cursor = placing || this.tool === 'route' ? 'crosshair' : 'default'
+    this.canvas.style.cursor = placing || spawning || this.tool === 'route' ? 'crosshair' : 'default'
     this.paint()
   }
   reframe() {
@@ -568,6 +637,14 @@ export class Editor {
     }
     drawPlan(g, v, data, path, {
       edit: true,
+      starts: this.starts.map((p, i) => {
+        const preview =
+          this.cursor &&
+          (this.drag?.type === 'friend'
+            ? this.drag.index === i - 1
+            : this.tool === 'spawn' && this.spawn === i - 1)
+        return { ...(preview ? this.cursor : p), role: friends[i], invalid: preview && this.invalid }
+      }),
       pin: this.pin,
       selected: this.selected,
       preview: this.preview,

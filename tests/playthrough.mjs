@@ -8,28 +8,50 @@ const roles = process.argv.length > 2 ? process.argv.slice(2) : ['visitor', 'gho
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   const errors = errorsOn(page)
-  await page.goto(url)
-  const shot = async tag => {
+  await page.goto(url + '?seed=407')
+  const shot = async (tag) => {
     await page.screenshot({ path: '/tmp/house-run-' + tag + '.png' })
     console.log('Screenshot', tag)
   }
-  const wait = fn => page.waitForFunction(fn, null, { timeout: 18000 })
-  const tap = key => page.keyboard.press(key)
+  const wait = (fn) => page.waitForFunction(fn, null, { timeout: 18000 })
+  const tap = (key) => page.keyboard.press(key)
   await page.waitForSelector('#play-ghost')
   await attachDriver(page)
   for (const role of roles) {
     await page.click('#play-' + role)
+    if (role === 'ghost') await page.click('#ghost-longhair')
     await page.waitForSelector('#hud .reticle')
     await page.waitForSelector('#loading', { state: 'hidden' })
     assert.equal(await page.evaluate(() => document.pointerLockElement?.id), 'world')
     assert.equal(await page.evaluate(() => session().mode), role)
-    assert.equal(await page.evaluate(() => {
-      const a = window.__house, b = window.__house
-      return a.mode === session().mode && a.view === 'playing' && a.frame > 0 &&
-        [a, a.player, a.camera, a.props, a.props[0], a.doors].every(Object.isFrozen) &&
-        a.player !== b.player && a.props[0] !== session().props[0] &&
-        Object.getOwnPropertyDescriptor(window, '__house').set === undefined
-    }), true)
+    assert.equal(
+      await page.evaluate(() => {
+        const a = window.__house,
+          b = window.__house
+        return (
+          a.mode === session().mode &&
+          a.view === 'playing' &&
+          a.frame > 0 &&
+          [
+            a,
+            a.player,
+            a.camera,
+            a.props,
+            a.props[0],
+            a.doors,
+            a.visitors[0],
+            a.ghost,
+            a.cooldowns,
+            a.layout.props,
+            a.rooms[0],
+          ].every(Object.isFrozen) &&
+          a.player !== b.player &&
+          a.props[0] !== session().props[0] &&
+          Object.getOwnPropertyDescriptor(window, '__house').set === undefined
+        )
+      }),
+      true
+    )
     await page.waitForTimeout(200)
     await shot(role)
     await page.evaluate(() => {
@@ -74,7 +96,7 @@ try {
       await page.waitForTimeout(1090)
       await shot('ambush')
       for (const target of [15, 18, 25, 30, 39, 46, 52, 60, 68, 74]) {
-        await page.waitForFunction(d => session()?.progress >= d, target, { timeout: 12500 })
+        await page.waitForFunction((d) => session()?.progress >= d, target, { timeout: 12500 })
         if (!process.env.FAST) await shot('sector' + target)
       }
       await wait(() => session().nearExit)
@@ -112,7 +134,7 @@ try {
       await page.waitForTimeout(280)
       await tap('q')
       await shot('next')
-      await page.waitForFunction(() => session()?.visitor.d >= 74, null, { timeout: 100000 })
+      await page.waitForFunction(() => session()?.visitors.every((g) => g.d >= 74), null, { timeout: 130000 })
       console.log('Near end', await page.evaluate(() => inspect()))
     }
     await page.waitForSelector('#modal-title', { timeout: 16000 })

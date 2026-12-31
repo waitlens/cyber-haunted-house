@@ -6,9 +6,9 @@ try {
   await page.goto(url)
   await page.evaluate(
     async ({ variant, height, frames }) => {
-      const { Engine, loadModels } = await import('/src/render/engine.js')
-      const { Session } = await import('/src/simulation.js')
-      const { defaultLayout, gates, distance } = await import('/src/level.js')
+      const { Engine, loadModels } = await import(new URL('src/render/engine.js', location.href).href)
+      const { Session } = await import(new URL('src/simulation.js', location.href).href)
+      const { defaultLayout, gates, distance } = await import(new URL('src/level.js', location.href).href)
       document.getElementById('menu').hidden = true
       document.getElementById('stage').hidden = false
       const engine = new Engine(document.getElementById('world'))
@@ -34,7 +34,7 @@ try {
         if (variant.includes('nopost')) engine.post.draw = () => r.setRenderTarget(null)
         if (variant.includes('plain'))
           engine.env.scene.overrideMaterial = new (
-            await import('/node_modules/.vite/deps/three.js')
+            await import(new URL('node_modules/.vite/deps/three.js', location.href).href)
           ).MeshBasicMaterial({ color: 0xeeeeee })
         for (const [d, label] of mode === 'ghost'
           ? [[7.5, 'ghost']]
@@ -55,7 +55,7 @@ try {
           if (!game.asGhost) Object.assign(p, at, { yaw: Math.atan2(at.x - to.x, at.z - to.z) })
           game.time = d + 0.3
           game.progress = d
-          game.gateOpen = gates.map(g => (!g.end && distance(g, p) < 3.12 ? 1 : 0))
+          game.gateOpen = gates.map((g) => (!g.end && distance(g, p) < 3.12 ? 1 : 0))
           game.syncDoors()
           if (label === 'ambush') {
             game.ambushPlayer(game.hides[5])

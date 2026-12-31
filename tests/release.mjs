@@ -19,7 +19,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
   const errors = errorsOn(page)
   const models = new Set()
-  await page.route('**/*', route => {
+  await page.route('**/*', (route) => {
     const info = new URL(route.request().url())
     if (['http:', 'https:'].includes(info.protocol) && !info.href.startsWith(site)) {
       errors.push('Unexpected resource outside site base ' + info.href)
@@ -28,16 +28,27 @@ try {
     if (info.pathname.endsWith('.glb')) models.add(info.pathname)
     return route.continue()
   })
-  page.on('response', response => {
+  page.on('response', (response) => {
     if (response.status() >= 400) errors.push(response.url() + ' ' + response.status())
   })
-  const wait = selector => page.locator(selector).waitFor({ state: 'visible' })
-  const click = selector => page.locator(selector).click()
-  const tap = button => page.keyboard.press(button)
-  const frame = async name => {
-    await page.evaluate(() => document.fonts.ready)
+  const wait = (selector) => page.locator(selector).waitFor({ state: 'visible' })
+  const click = (selector) => page.locator(selector).click()
+  const tap = (button) => page.keyboard.press(button)
+  const frame = async (name) => {
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      // Wait for the finite menu transitions, ignoring the looping dust
+      // and the in-game HUD effects that last throughout the encounter.
+      const dialog = document.getElementById('dialog')
+      if (!dialog.hidden) {
+        const transitions = dialog
+          .getAnimations({ subtree: true })
+          .filter((a) => Number.isFinite(a.effect.getComputedTiming().endTime))
+        await Promise.allSettled(transitions.map((a) => a.finished))
+      }
+    })
     const png = await page.screenshot({ path: resolve(output, name + '.png') })
-    const contrast = await page.evaluate(async data => {
+    const contrast = await page.evaluate(async (data) => {
       // Sample the actual composited screen, including WebGL, well inside the UI margins.
       const snap = new Image()
       snap.src = 'data:image/png;base64,' + data
@@ -60,10 +71,26 @@ try {
       return { mean: Math.round((4 * total) / rgb.length), peak, lit }
     }, png.toString('base64'))
     console.log('Snapshot', name, contrast)
-    assert.ok(contrast.peak > 100 && contrast.lit > 130 && contrast.mean > 14, 'Dark or incomplete frame ' + name)
+    assert.ok(
+      contrast.peak > 100 && contrast.lit > 130 && contrast.mean > 14,
+      'Dark or incomplete frame ' + name
+    )
   }
-  const enter = async role => {
+  let castShot = false
+  const enter = async (role, cast = 'longhair') => {
     await click('#play-' + role)
+    if (role === 'ghost') {
+      await wait('#ghost-longhair')
+      assert.equal(await page.locator('.cast-card').count(), 3)
+      await page.evaluate(() =>
+        Promise.all(Array.from(document.querySelectorAll('.cast-card img'), (i) => i.decode()))
+      )
+      if (!castShot) {
+        await frame('cast')
+        castShot = true
+      }
+      await click('#ghost-' + cast)
+    }
     await wait('#hud .reticle')
     await page.locator('#loading').waitFor({ state: 'hidden' })
     await page.waitForFunction(() => document.pointerLockElement?.id === 'world')
@@ -84,6 +111,8 @@ try {
   await tap('ArrowDown')
   assert.equal(await page.locator('.role.selected').getAttribute('id'), 'play-visitor')
   await click('#help')
+  await page.locator('.tabs button').first().click()
+  await page.mouse.move(0, 0)
   await frame('help')
   for (const [i, name] of ['鬼怪', '游客', '老板'].entries()) {
     await page.locator('.tabs button').nth(i).click()
@@ -125,8 +154,52 @@ try {
   await page.waitForFunction(() => document.getElementById('tracking').textContent.includes('出击时机'))
   await frame('hidden')
   await tap('Space')
-  await page.waitForFunction(() => document.getElementById('tracking').textContent.includes('尖叫'))
+  await page.waitForFunction(() => document.getElementById('roster').textContent.includes('尖叫'))
   await leave()
+  // Exercise the production-only bundle with no access to the dev snapshot.
+  // The phase shader and the CCTV target must work under nested bases too.
+  await enter('ghost')
+  await tap('z')
+  await tap('z')
+  await wait('#roster .tracked')
+  assert.equal(await page.locator('#roster .tracked b').textContent(), '阿宁')
+  await tap('r')
+  await wait('.ability[data-key="R"].active')
+  await tap('f')
+  await page.waitForFunction(() => document.getElementById('posture').textContent.includes('房灯'))
+  await tap('Space')
+  await page.waitForFunction(() => document.getElementById('objective').textContent.includes('断电'))
+  await tap('f')
+  const posture = (name) =>
+    page.waitForFunction((n) => document.getElementById('posture').textContent === n, name)
+  await posture('游荡')
+  await tap('c')
+  await posture('贴墙')
+  await tap('c')
+  await posture('倒挂')
+  await tap('x')
+  await page.waitForFunction(() => !!document.querySelector('#effect.phasing'))
+  await posture('倒挂')
+  await wait('.ability[data-key="X"].cooling')
+  await tap('c')
+  await posture('游荡')
+  await leave()
+  for (const [id, label] of [
+    ['paper', '伪装'],
+    ['crawler', '喉鸣'],
+  ]) {
+    await enter('ghost', id)
+    assert.match(await page.locator('#hotbar').textContent(), new RegExp(label))
+    // The paper hands are withdrawn once the disguise is active. The
+    // fixed-step series already captures the view through the paper mask.
+    if (id === 'paper') await frame(id)
+    await tap('r')
+    await page.waitForFunction(() =>
+      document.querySelector('.ability[data-key="R"]').classList.contains('active')
+    )
+    if (id === 'crawler') await frame(id)
+    await leave()
+  }
   await enter('visitor')
   await frame('visitor')
   await tap('f')
@@ -139,10 +212,14 @@ try {
   await page.keyboard.up('Tab')
   // The initial impact lasts about 0.29 s. A locator's backoff can skip
   // the entire pulse, so sample the visible HUD on every animation frame.
-  const impact = page.waitForFunction(() => {
-    const overlay = document.querySelector('#effect.impact')
-    return !!overlay?.getClientRects().length
-  }, null, { polling: 'raf' })
+  const impact = page.waitForFunction(
+    () => {
+      const overlay = document.querySelector('#effect.impact')
+      return !!overlay?.getClientRects().length
+    },
+    null,
+    { polling: 'raf' }
+  )
   await page.keyboard.down('w')
   try {
     await impact
@@ -157,17 +234,17 @@ try {
   await wait('#plan')
   await page.mouse.move(0, 0)
   await page.waitForFunction(() =>
-    [...document.querySelectorAll('.asset img')].every(e => e.complete && e.naturalWidth > 0)
+    [...document.querySelectorAll('.asset img')].every((e) => e.complete && e.naturalWidth > 0)
   )
   await frame('editor')
   assert.equal(await page.locator('.asset').count(), 12)
   await leave()
-  assert.equal(models.size, 36)
+  assert.equal(models.size, 42)
   assert.deepEqual(errors, [])
   console.log(
     'Built site passed, including all ' +
       models.size +
-      ' local models, both pointer locks, Chinese help, settings and ten screenshots.'
+      ' local models, both pointer locks, three ghosts, Chinese help, settings and screenshots.'
   )
 } finally {
   await browser?.close()

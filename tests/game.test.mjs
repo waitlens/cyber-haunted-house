@@ -3,6 +3,12 @@ import assert from 'node:assert/strict'
 import { Session } from '../src/simulation.js'
 import { defaultLayout, distance, TRAPS, pointBlocked, propTypes } from '../src/level.js'
 
+// Keep the original time-specific assertions independent of incidental
+// curiosity detours. V3 exercises many seeds and separate per-guest paths.
+function game(role, layout, listener) {
+  return new Session(role, layout, listener, { seed: 407 })
+}
+
 function advance(s, seconds) {
   for (let i = 0; i < Math.ceil(seconds * 60); i++) s.tick(1 / 60)
 }
@@ -10,7 +16,7 @@ function advance(s, seconds) {
 test('the AI visitor finishes on its own, including authored detours', () => {
   const layout = defaultLayout()
   layout.waypoints.splice(2, 0, { x: 3, z: 0.16 })
-  const s = new Session('ghost', layout)
+  const s = game('ghost', layout)
   let visited = false
   for (let i = 0; i < 6000 && !s.finished; i++) {
     s.tick(1 / 60)
@@ -21,7 +27,7 @@ test('the AI visitor finishes on its own, including authored detours', () => {
   assert.equal(s.visitor.state, 'leave')
 })
 test('every default hiding spot has a usable exit, including rotated props', () => {
-  const s = new Session('ghost', defaultLayout())
+  const s = game('ghost', defaultLayout())
   for (const item of s.hides) {
     assert.ok(s.hideIn(item))
     assert.equal(s.hidden, item.id)
@@ -32,7 +38,7 @@ test('every default hiding spot has a usable exit, including rotated props', () 
   }
 })
 test('jump scare, retreat and crowd reactions are time-based', () => {
-  const s = new Session('ghost', defaultLayout())
+  const s = game('ghost', defaultLayout())
   assert.equal(s.canHide.kind, 'locker')
   s.action('KeyE')
   advance(s, 5.3)
@@ -50,7 +56,7 @@ test('jump scare, retreat and crowd reactions are time-based', () => {
   assert.ok(s.ar > 0)
 })
 test('remote triggers have independent resets, and the AI reacts', () => {
-  const s = new Session('ghost', defaultLayout())
+  const s = game('ghost', defaultLayout())
   s.action('Digit1')
   advance(s, 0.14)
   assert.equal(s.visitor.state, 'scream')
@@ -67,7 +73,7 @@ test('remote triggers have independent resets, and the AI reacts', () => {
   assert.ok(s.traps.every(p => !p.active && !p.cool))
 })
 test('handset must be on to reveal an actor and cancel the pending ambush', () => {
-  const s = new Session('visitor', defaultLayout())
+  const s = game('visitor', defaultLayout())
   const initial = s.hunter.target
   const p = s.player
   p.yaw = Math.atan2(p.x - initial.x, p.z - initial.z)
@@ -88,7 +94,7 @@ test('habitual left/right gaze biases the next hide to the opposite flank', () =
     { kind: 'locker', id: 1, x: -1.18, z: 14.3, turn: 1 },
     { kind: 'doll', id: 2, x: 1.17, z: 14.3, turn: 3 },
   ]
-  const s = new Session('visitor', layout)
+  const s = game('visitor', layout)
   s.player.yaw = 1.08
   advance(s, 2.6)
   s.chooseHide()
@@ -102,7 +108,7 @@ test('habitual left/right gaze biases the next hide to the opposite flank', () =
 test('a calm reaction makes the next attack more aggressive', () => {
   const strength = []
   for (const flinch of [false, true]) {
-    const s = new Session('visitor', defaultLayout())
+    const s = game('visitor', defaultLayout())
     s.ambushPlayer(s.hunter.target)
     if (flinch) {
       s.look(1.4, 0.4)
@@ -117,7 +123,7 @@ test('a calm reaction makes the next attack more aggressive', () => {
   assert.ok(strength[0] > strength[1])
 })
 test('walking the full route without skips opens all gates and reaches the exit', () => {
-  const s = new Session('visitor', defaultLayout())
+  const s = game('visitor', defaultLayout())
   const opened = new Set()
   const encounters = []
   s.heldKeys.add('KeyW')
@@ -144,7 +150,7 @@ test('walking the full route without skips opens all gates and reaches the exit'
 })
 test('layouts can omit all props and still be played', () => {
   for (const role of ['ghost', 'visitor']) {
-    const s = new Session(role, { version: 1, props: [], waypoints: [] })
+    const s = game(role, { version: 1, props: [], waypoints: [] })
     s.action('KeyQ')
     s.action('Digit3')
     s.action('Mouse0')
@@ -159,7 +165,7 @@ test('layouts can omit all props and still be played', () => {
   }
 })
 test('a closed gate stops scans until its central panels open', () => {
-  const s = new Session('visitor', defaultLayout())
+  const s = game('visitor', defaultLayout())
   const vent = s.hides.find(o => o.kind === 'vent')
   const p = s.player
   Object.assign(p, { x: 0, z: 13.8 })
@@ -175,7 +181,7 @@ test('a closed gate stops scans until its central panels open', () => {
   assert.equal(s.lineOfSight(vent, p), true)
 })
 test('attacking from cover and moving on prioritises a new hideout', () => {
-  const s = new Session('ghost', defaultLayout())
+  const s = game('ghost', defaultLayout())
   s.action('KeyE')
   advance(s, 5.76)
   s.action('Space')
@@ -187,7 +193,7 @@ test('attacking from cover and moving on prioritises a new hideout', () => {
 })
 test('a hidden actor gives one directional sound cue before leaping', () => {
   const sounds = []
-  const s = new Session('visitor', defaultLayout(), (e, data) => {
+  const s = game('visitor', defaultLayout(), (e, data) => {
     if (e === 'rustle') sounds.push(data)
   })
   s.action('KeyF')

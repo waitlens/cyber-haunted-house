@@ -165,6 +165,44 @@ def visitor():
     face()
 
 
+
+def companion(ponytail):
+    # Keep articulated eyes and fingers, change the cut, accessories and fabric.
+    colors=('9b3d32','622a24','732522','5e4938','242622') if ponytail else ('426058','28413b','354641','4a3026','5a5146')
+    for name,tint in zip(('khaki','khakiSeam','rib','leather','denim'),colors):
+        material(name,tint,.81,0,tex='cloth')
+    visitor()
+    use('face')
+    if ponytail:
+        ball('hair',(0,.087,1.679),(.134,.089,.108),16,9)
+        for i in range(9):
+            q=.095*sin(2.4*i)
+            cable('shade' if i%3==1 else 'hair',[(q*.23,.124,1.735),(q*.21,.182,1.72),
+                  (q*.51,.209,1.659),(q*.64,.224,1.541),(q*.79,.223,1.4+.059*cos(1.4*i))],
+                  [.027,.031,.041,.031,.005],7,3)
+        torus('rouge',(0,.173,1.72),.054,.012,(1.16,0,0),15,5)
+        for k in [-1,1]:
+            cable('hair',[(k*.048,.016,1.744),(k*.094,-.029,1.668),(k*.091,-.057,1.55),
+                  (k*.099,-.073,1.447)],[.031,.036,.022,.005],8,4)
+            ball('gold',(.101*k,-.014,1.536),.008,8,4)
+        use('spine')
+        for i in range(3):
+            with transform((0,-.011,1.408+.027*i),rot=(.074,.119*(-1)**i,.042)):
+                lathe('weave' if i==1 else 'linen',[(-.026,.126,.132),(.003,.136,.126),(.021,.127,.113)],14)
+    else:
+        for side in [-1,1]:
+            with transform((side*.041,-.112,1.594),(.04,-.079*side,.176*side)):
+                torus('ink',(0,0,0),.037,.0039,(pi/2,0,0),19,5)
+                torus('steel',(0,-.002,0),.037,.0011,(pi/2,0,0),9,4,.63,1.32)
+                rod('ink',(side*.035,0,.007),(side*.05,.129,0),.0038,6)
+        rod('ink',(-.011,-.116,1.601),(.011,-.116,1.601),.0033,5)
+        with transform((0,-.013,1.737),(.053,.041,0)):
+            lathe('soot',[(-.05,.117,.115),(0,.124,.123),(.052,.105,.11),(.085,.073,.075),(.097,.011,.01)],18)
+            lathe('denim',[(-.046,.129,.136),(-.031,.135,.142),(-.008,.127,.138)],18)
+            box('weave',(-.024,-.143,-.026),(.053,.006,.023),.002)
+    use()
+
+
 def portrait():
     """The effigy's expression is painted onto a folded hexagonal head."""
     lathe('rice',[(1.484,.059,.057,0,-.027),(1.537,.116,.098,0,-.014),
@@ -240,5 +278,7 @@ def stance(o):
 
 
 if __name__=='__main__':
-    run({'doll':(doll,((.887,-3.263,1.204),(0,0,.948)),lambda o:setattr(o['mask'].rotation_euler,'y',.105)),
+    run({'friend':(lambda:companion(True),((.918,-3.092,1.42),(0,0,.891)),stance),
+         'companion':(lambda:companion(False),((-1.061,-3.073,1.448),(0,0,.897)),stance),
+         'doll':(doll,((.887,-3.263,1.204),(0,0,.948)),lambda o:setattr(o['mask'].rotation_euler,'y',.105)),
          'visitor':(visitor,((-1.231,-2.942,1.456),(0,0,.892)),stance)})

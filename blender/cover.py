@@ -9,7 +9,7 @@ from details import seal, nail
 import ghost as g, architecture as a, venue
 
 
-def hall():
+def hall(hand=True):
     node('set',(0,0,0),None)
     with transform((-.864,0,0),(0,0,rad(-7))):
         # Mostly dark, consecutive bays gradually fill with suspended dust.
@@ -61,16 +61,17 @@ def hall():
         z=random.uniform(1.172,1.738)
         rod(random.choice(['bark','elm']),(px,y-.012,z),
             (px+random.uniform(-.005,.005),y-.012,z-random.uniform(.001,.042)),[.00081,.0002],4)
-    # The hand is posed around the jamb, nails digging into the wood.
-    with transform((.438,-.331,1.223),(.11,pi/2+.149,pi-.017)):
-        g.fingers(.52)
-        g.binding()
-    cable('bone',[(.44,-.337,1.223),(.412,-.31,1.212),(.415,-.269,1.176),(.527,-.154,1.147)],
-          [.025,.027,.033,.043],14,5)
-    cable('thread',[(.406,-.378,1.238),(.419,-.362,1.202),(.442,-.344,1.153),
-          (.45,-.362,1.057),(.433,-.344,.822)],.0019)
-    cable('thread',[(.394,-.363,1.224),(.362,-.385,1.233),(.363,-.395,1.212),(.407,-.366,1.216),
-         (.454,-.361,1.204),(.463,-.358,1.162),(.44,-.355,1.067),(.384,-.366,.833)],.0015)
+    if hand:
+        # The hand is posed around the jamb, nails digging into the wood.
+        with transform((.438,-.331,1.223),(.11,pi/2+.149,pi-.017)):
+            g.fingers(.52)
+            g.binding()
+        cable('bone',[(.44,-.337,1.223),(.412,-.31,1.212),(.415,-.269,1.176),(.527,-.154,1.147)],
+              [.025,.027,.033,.043],14,5)
+        cable('thread',[(.406,-.378,1.238),(.419,-.362,1.202),(.442,-.344,1.153),
+              (.45,-.362,1.057),(.433,-.344,.822)],.0019)
+        cable('thread',[(.394,-.363,1.224),(.362,-.385,1.233),(.363,-.395,1.212),(.407,-.366,1.216),
+             (.454,-.361,1.204),(.463,-.358,1.162),(.44,-.355,1.067),(.384,-.366,.833)],.0015)
     for i in range(486):
         p=(random.uniform(-1.53,.8),random.uniform(-.61,4.609),random.uniform(.539,2.82))
         ball(random.choice(['rice','paper','weave']),p,random.uniform(.001,.0031),5,3)

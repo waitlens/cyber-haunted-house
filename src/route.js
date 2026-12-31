@@ -13,14 +13,17 @@ import {
   pointBlocked,
   onPlan,
   canPlace,
+  doorways,
+  point,
 } from './level.js'
+import { ghosts } from './cast.js'
 
-const padding = PLAYER_RADIUS + 0.038
+export const clearance = PLAYER_RADIUS + 0.038
 const step = 0.25
 const nx = BOUNDS.width / step + 1,
   nz = BOUNDS.height / step + 1
 const cellAt = (x, z) => x + z * nx
-const pointAt = id => ({ x: BOUNDS.left + (id % nx) * step, z: BOUNDS.top + Math.floor(id / nx) * step })
+const pointAt = (id) => ({ x: BOUNDS.left + (id % nx) * step, z: BOUNDS.top + Math.floor(id / nx) * step })
 
 class Frontier {
   heap = []
@@ -54,17 +57,18 @@ class Frontier {
   }
 }
 
-// A* only runs on layout changes. Every detour is smoothed using the same clearance as the player.
+// Share the clearance grid between the editor and all characters. Re-plan on
+// a goal change, not on each frame. Sightline smoothing uses the same radius.
 export class Navigation {
   constructor(layout) {
     this.blocks = obstacles(layout.props)
     this.valid = new Uint8Array(nx * nz)
     for (let id = 0; id < this.valid.length; id++) {
       const p = pointAt(id)
-      if (onPlan(p) && !pointBlocked(p, this.blocks, padding + 0.001)) this.valid[id] = 1
+      if (onPlan(p) && !pointBlocked(p, this.blocks, clearance + 0.001)) this.valid[id] = 1
     }
   }
-  anchor(p) {
+  anchor(p, radius = clearance) {
     const u = Math.round((p.x - BOUNDS.left) / step),
       v = Math.round((p.z - BOUNDS.top) / step)
     let best = Infinity,
@@ -75,16 +79,22 @@ export class Navigation {
         if (!this.valid[k]) continue
         const q = pointAt(k),
           d = distance(p, q)
-        if (d < best && clearLine(p, q, this.blocks, padding)) {
+        if (d < best && clearLine(p, q, this.blocks, radius)) {
           id = k
           best = d
         }
       }
     return id
   }
+  // Walk back onto the padded A* graph from an actor just inside
+  // its safety margin. Still enforce the full physical shoulder radius.
+  rejoin(p) {
+    const id = this.anchor(p, PLAYER_RADIUS)
+    return id == null ? null : pointAt(id)
+  }
   find(a, b) {
     if (!onPlan(a) || !onPlan(b)) return null
-    if (clearLine(a, b, this.blocks, padding)) return [a, b]
+    if (clearLine(a, b, this.blocks, clearance)) return [point(a), point(b)]
     const start = this.anchor(a),
       goal = this.anchor(b)
     if (start == null || goal == null) return null
@@ -100,15 +110,15 @@ export class Navigation {
       const current = queue.pop()
       if (closed[current]) continue
       if (current === goal) {
-        const path = [b]
+        const path = [point(b)]
         for (let p = goal; p !== start; p = parent[p]) path.push(pointAt(p))
-        path.push(pointAt(start), a)
+        path.push(pointAt(start), point(a))
         path.reverse()
-        const result = [a]
+        const result = [point(a)]
         let i = 0
         while (i < path.length - 1) {
           let j = path.length - 1
-          while (j > i && !clearLine(path[i], path[j], this.blocks, padding)) j--
+          while (j > i && !clearLine(path[i], path[j], this.blocks, clearance)) j--
           if (j === i) return null
           result.push(path[j])
           i = j
@@ -202,11 +212,18 @@ export const STORE = 'cyber-haunted-house.layout.v1'
 export const MAX_PROPS = 72,
   MAX_PINS = 48
 export function validLayout(layout) {
-  const finite = p => Number.isFinite(p?.x) && Number.isFinite(p?.z) && onPlan(p)
+  const finite = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.z) && onPlan(p)
   if (
     layout?.version !== 1 ||
     !Array.isArray(layout.props) ||
     !Array.isArray(layout.waypoints) ||
+    ('ghostType' in layout &&
+      (typeof layout.ghostType !== 'string' || !Object.hasOwn(ghosts, layout.ghostType))) ||
+    ('guestCount' in layout && ![2, 3].includes(layout.guestCount)) ||
+    ('spawns' in layout &&
+      (!Array.isArray(layout.spawns) ||
+        layout.spawns.length > 2 ||
+        !layout.spawns.every((p) => p === null || finite(p)))) ||
     layout.props.length > MAX_PROPS ||
     layout.waypoints.length > MAX_PINS
   )
@@ -226,7 +243,40 @@ export function validLayout(layout) {
       return false
     ids.add(p.id)
   }
-  return layout.waypoints.every(finite) && layout.props.every(p => canPlace(p, layout)) && !!plan(layout).route
+  if (!layout.waypoints.every(finite) || !layout.props.every((p) => canPlace(p, layout))) return false
+  const { nav, route } = plan(layout)
+  return !!route && validStarts(layout, nav)
+}
+
+export function validStarts(layout, nav) {
+  const placed = [START]
+  for (const pos of layout.spawns ?? []) {
+    if (!pos) continue
+    if (
+      pointBlocked(pos, doorways, 0.35) ||
+      placed.some((p) => distance(p, pos) < 0.61) ||
+      !nav.find(pos, START)
+    )
+      return false
+    placed.push(pos)
+  }
+  return true
+}
+
+export function guestStarts(layout, nav, route) {
+  const starts = [point(START)]
+  for (let i = 1; i < (layout.guestCount ?? 3); i++) {
+    const side = i === 1 ? -1 : 1
+    const options = [0.82, 1.3, -0.82, -1.3].map((x) => ({ x: x * side, z: START.z + 0.24 }))
+    for (let d = 0.74; d < 4.6; d += 0.4) options.push(route.at(d))
+    const free = (p) =>
+      !pointBlocked(p, nav.blocks, 0.33) &&
+      !pointBlocked(p, doorways, 0.31) &&
+      [...starts, ...(layout.spawns ?? [])].every((q) => !q || distance(q, p) > 0.61) &&
+      nav.find(p, START)
+    starts.push(point(layout.spawns?.[i - 1] ?? options.find(free) ?? route.at(i * 0.74)))
+  }
+  return starts
 }
 export function readLayout() {
   try {

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { roomPower } from './materials.js'
 import { rng } from './light.js'
 
 const fonts = '"Noto Serif CJK SC", "Songti SC", SimSun, serif'
@@ -46,6 +47,7 @@ export function painted(parent, map, uniforms, ...position) {
     fragmentShader: /* glsl */ `
       varying vec2 st;
       varying vec3 pos;
+      ${roomPower}
       uniform sampler2D paint, lightField;
       uniform vec3 beamOrigin, beamDir;
       uniform float beamPower, focus, mains;
@@ -53,7 +55,7 @@ export function painted(parent, map, uniforms, ...position) {
         vec3 paintColor=texture2D(paint,st).rgb;
         vec2 p=(pos.xz+2.)/vec2(36.,24.);
         p.y=.25*(p.y+floor(pos.y*.852+.5));
-        vec3 lamp=texture2D(lightField,p).rgb*2.42*mains;
+        vec3 lamp=texture2D(lightField,p).rgb*2.42*mains*circuit(pos);
         vec3 ray=pos-beamOrigin;
         float x=(1.-dot(normalize(ray),beamDir))*mix(7.436,28.1,focus);
         float beam=(1.-smoothstep(.07,1.16,x))*beamPower/(1.+dot(ray,ray)*.049);

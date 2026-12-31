@@ -4,6 +4,7 @@ import {
   boundsOf,
   clamp,
   clearLine,
+  decay,
   diffAngle,
   dir,
   distance,
@@ -12,6 +13,7 @@ import {
   facing,
   fixed,
   gates,
+  zone,
   gateLeaves,
   isHide,
   isTrap,
@@ -21,34 +23,50 @@ import {
   propTypes,
   slide,
   START,
+  toYaw,
   TRAPS,
+  turnToward,
 } from './level.js'
 import { plan } from './route.js'
 
-const decay = (v, dt) => Math.max(0, v - dt)
-const toYaw = (a, b) => Math.atan2(a.x - b.x, a.z - b.z)
-const turnToward = (a, b, amount) => a + diffAngle(b, a) * clamp(amount, 0, 1)
-export const reactions = {
-  wait: '入场观察',
-  walk: '探索中',
-  freeze: '僵住了',
-  scream: '尖叫',
-  run: '逃跑中',
-  watch: '被吸引',
-  leave: '正在离场',
-}
+import { ghosts, noises, seededRandom } from './cast.js'
+import { callFriends, createGuests, frighten, updateGuests, walkOut } from './guests.js'
+import { direct, direction, hauntProp, stopRoaming } from './director.js'
+import { climb, look, move, phase } from './movement.js'
+import { cycleHost, findHosts, initFixtures, possess, updateFixtures, useHost } from './possession.js'
+import { haunting, manifest, noise, reveal, special } from './haunting.js'
+export { reactions } from './guests.js'
 
 export class Session {
-  constructor(mode, layout, onEvent = () => {}) {
+  constructor(mode, layout, onEvent = () => {}, options = {}) {
     this.mode = mode
     this.asGhost = mode === 'ghost'
     this.layout = layout
+    this.seed = options.seed ?? Math.floor(Math.random() * 4294967296)
+    this.random = seededRandom(this.seed)
+    this.ghostType = options.ghostType ?? layout.ghostType ?? 'longhair'
+    this.ghost = ghosts[this.ghostType]
+    this.surface = 'floor'
+    this.rollSign = 1
+    this.wall = null
+    this.phase = null
+    this.cooldowns = { phase: 0, special: 0, edge: 0, behind: 0, knock: 0, whisper: 0, footsteps: 0, drips: 0 }
+    this.hair = null
+    this.frenzy = 0
+    this.disguised = false
+    this.apparition = null
+    this.soundSource = null
+    this.soundIndex = 0
+    this.echoes = []
+    this.attentionAt = 0
+    this.speech = null
+    this.callAt = 0
     this.onEvent = onEvent
     const { nav, route } = plan(layout)
     if (!route) throw new Error('路线不通，请先在老板模式调整路线')
     this.route = route
     this.nav = nav
-    this.props = layout.props.map(p => ({
+    this.props = layout.props.map((p) => ({
       ...p,
       active: 0,
       cool: 0,
@@ -56,10 +74,10 @@ export class Session {
       opening: 0,
       reveal: 0,
       used: false,
-      alerted: false,
+      alerted: new Set(),
       nearest: route.nearest(p),
     }))
-    this.byId = new Map(this.props.map(p => [p.id, p]))
+    this.byId = new Map(this.props.map((p) => [p.id, p]))
     this.hides = this.props.filter(isHide).sort((a, b) => a.nearest.d - b.nearest.d)
     this.traps = this.props.filter(isTrap)
     this.gateOpen = gates.map(() => 0)
@@ -71,21 +89,17 @@ export class Session {
     const pos = this.asGhost ? route.at(Math.min(7.5, route.length * 0.25)) : START
     this.player = {
       ...pos,
-      y: 1.61,
+      y: this.asGhost ? this.ghost.height : 1.61,
+      roll: 0,
       yaw: this.asGhost ? toYaw(pos, START) - 0.113 : toYaw(START, route.at(1.5)),
       pitch: -0.047,
     }
-    this.visitor = {
-      ...START,
-      d: 0,
-      angle: facing(START, route.at(1.1)),
-      stride: 0,
-      speed: 0,
-      state: 'wait',
-      timer: 2.8,
-      immune: 0,
-      look: 0,
-    }
+    this.withFriends = !this.asGhost && !!options.withFriends
+    this.guests = this.asGhost || this.withFriends ? createGuests(this) : []
+    this.visitor = this.asGhost ? this.guests[0] : { ...START, d: 0, state: 'walk' }
+    this.heading = this.player.yaw + Math.PI
+    this.tracked = null
+    initFixtures(this)
     this.hidden = null
     this.hideFacing = 0
     this.canHide = null
@@ -113,6 +127,7 @@ export class Session {
     this.noticeType = 'info'
     this.ambush = null
     this.hunter = {
+      ...direction(),
       target: null,
       nextAt: 0,
       side: 0,
@@ -127,7 +142,6 @@ export class Session {
       lastAttack: -100,
     }
     this.footTime = 0
-    this.guestFootTime = 0
     this.pulseAt = 0
     if (!this.asGhost) this.chooseHide()
     this.refresh()
@@ -135,14 +149,42 @@ export class Session {
   play(name, value) {
     this.onEvent(name, value)
   }
+  get eye() {
+    return this.asGhost && this.possession ? this.possession.view : this.player
+  }
+  // A deliberate selection persists through hiding and possession. Area
+  // effects still reach everyone standing near the actual sound or prop.
+  get subject() {
+    return this.tracked ?? this.nearestGuest(this.possession ?? this.eye)
+  }
+  selectGuest() {
+    const prior = this.tracked?.id ?? 0
+    this.tracked = this.guests.find((g) => g.id > prior && g.state !== 'leave') ?? null
+    this.play('click')
+    this.notify(this.tracked ? '跟踪 · ' + this.tracked.name : '自动跟踪最近的游客', 1.1)
+  }
+  nearestGuest(p = this.eye, visible = false) {
+    let best,
+      range = Infinity
+    for (const g of this.guests) {
+      const d = distance(g, p)
+      if (g.state !== 'leave' && d < range && (!visible || this.lineOfSight(p, g))) {
+        range = d
+        best = g
+      }
+    }
+    return best ?? this.visitor
+  }
   localSound(source) {
-    const p = this.player,
+    const p = this.eye,
       relative = distance(source, p)
     const lateral = Math.cos(p.yaw) * (source.x - p.x) - Math.sin(p.yaw) * (source.z - p.z)
     return { relative, pan: clamp((lateral / Math.max(1.45, relative)) * 1.64, -0.84, 0.84) }
   }
   syncDoors() {
     const panels = gateLeaves(this.gateOpen)
+    this.panels = panels
+    if (this.possession?.mobile) this.possession.blocks = this.possession.solids.concat(panels)
     this.walkBlocks = this.nav.blocks.concat(panels)
     this.sightBlocks = fixed.concat(panels)
   }
@@ -153,11 +195,7 @@ export class Session {
   }
   look(dx, dy) {
     if (this.finished || this.ending) return
-    const p = this.player
-    p.yaw -= dx
-    p.pitch = clamp(p.pitch - dy, -1.39, 1.37)
-    if (this.hidden) p.yaw = this.hideFacing + clamp(diffAngle(p.yaw, this.hideFacing), -1.39, 1.39)
-    if (this.hunter.reactTime > 0) this.hunter.turn += Math.min(0.8, Math.hypot(dx, dy))
+    look(this, dx, dy)
   }
   action(code) {
     if (this.finished || this.ending) return
@@ -165,6 +203,33 @@ export class Session {
       this.guidance = !this.guidance
       this.notify(this.guidance ? '已显示地面引导' : '已隐藏地面引导', 1.1)
       return
+    }
+    if (this.asGhost) {
+      if (code === 'KeyZ') return this.selectGuest()
+      if (this.phase) return
+      if (this.possession) return useHost(this, code)
+      if (code === 'KeyB') {
+        this.soundIndex = (this.soundIndex + 1) % noises.length
+        this.notify('右键 · ' + noises[this.soundIndex].name, 1)
+        return
+      }
+      if (code === 'KeyT' || code === 'Mouse2') return noise(this, this.soundIndex)
+      if (/^Digit[5-8]$/.test(code)) return noise(this, Number(code.at(-1)) - 5)
+      if (code === 'KeyG' || code === 'KeyV') return manifest(this, code === 'KeyG')
+      if (code === 'BracketLeft' || code === 'BracketRight')
+        return cycleHost(this, code === 'BracketLeft' ? -1 : 1)
+      if (['KeyX', 'KeyC', 'KeyF', 'KeyR'].includes(code)) {
+        if (this.hidden) return this.notify('先按 E 离开藏身点', 1.25)
+        if (this.disguised && code !== 'KeyR') return this.notify('先按 R 解除伪装', 1.25)
+        if (code === 'KeyX') return phase(this)
+        if (code === 'KeyC') return climb(this)
+        if (code === 'KeyF') {
+          // Pointer movement and F can arrive between the same pair of frames.
+          findHosts(this)
+          return possess(this)
+        }
+        return special(this)
+      }
     }
     if (code === 'KeyE') {
       if (this.asGhost) {
@@ -180,6 +245,7 @@ export class Session {
       return
     }
     if (!this.asGhost) {
+      if (this.withFriends && code === 'KeyR') return callFriends(this)
       if (code === 'Mouse0' || code === 'KeyF') {
         this.lamp = !this.lamp
         this.play('click')
@@ -207,7 +273,7 @@ export class Session {
     }
   }
   remote(kind) {
-    const a = this.visitor
+    const a = this.subject
     let target,
       min = Infinity
     for (const t of this.traps) {
@@ -228,10 +294,10 @@ export class Session {
     }
     obj.active = def.time
     obj.cool = def.cooldown
-    obj.alerted = false
+    obj.alerted.clear()
     this.play(obj.kind, this.localSound(obj))
     if (obj.kind === 'tv') this.static = 0.26
-    if (obj.kind === 'strobe') this.flicker = def.time
+    if (obj.kind === 'strobe') this.rooms.find((r) => r.name === zone(obj)).flicker = def.time
     if (obj.kind === 'scanner') this.ar = def.time
     if (this.asGhost) this.notify('已启动 · ' + def.name, 1.3)
     else this.fear = Math.min(1, this.fear + 0.149)
@@ -247,7 +313,7 @@ export class Session {
   // Try the prop's opening first, then the other sides. A rotated cabinet against a wall must never trap a player.
   exitFor(item) {
     if (item.exit !== undefined) return item.exit
-    const solid = [...fixed, ...doorways, ...this.props.filter(p => p !== item).map(boundsOf)]
+    const solid = [...fixed, ...doorways, ...this.props.filter((p) => p !== item).map(boundsOf)]
     const angle = dir(item),
       depth = propTypes[item.kind].depth / 2
     const target = ahead(item, angle, depth + 0.446)
@@ -259,7 +325,7 @@ export class Session {
       }
     item.exit =
       candidates.find(
-        p =>
+        (p) =>
           onPlan(p) &&
           !pointBlocked(p, this.nav.blocks, 0.325) &&
           !pointBlocked(p, doorways) &&
@@ -279,6 +345,10 @@ export class Session {
       before.opening = 0.46
     }
     const p = this.player
+    this.surface = 'floor'
+    this.wall = null
+    p.roll = 0
+    if (this.disguised) reveal(this)
     this.returnPos = exit
     const angle = facing(item, exit)
     this.hideFacing = angle - Math.PI
@@ -286,7 +356,7 @@ export class Session {
     Object.assign(p, between(item, exit, 0.54))
     p.y = { locker: 1.635, doll: 1.72, vent: 0.71 }[item.kind]
     p.yaw = this.hideFacing
-    const visitorAngle = toYaw(p, this.visitor)
+    const visitorAngle = toYaw(p, this.subject)
     p.yaw += clamp(diffAngle(visitorAngle, p.yaw), -1.05, 1.05)
     p.pitch = item.kind === 'vent' ? 0.097 : -0.035
     item.opening = 0.27
@@ -301,7 +371,7 @@ export class Session {
     item.opening = loud ? 1.53 : 0.75
     this.hidden = null
     this.lastSpot = { id: item.id, until: this.time + 4.2 }
-    Object.assign(this.player, this.returnPos, { y: 1.61 })
+    Object.assign(this.player, this.returnPos, { y: this.ghost.height })
     this.play('release')
     if (!loud) this.notify('已离开藏身点', 1)
   }
@@ -311,12 +381,15 @@ export class Session {
       return
     }
     const current = this.hidden ? this.byId.get(this.hidden) : null
-    const min = Math.max(this.visitor.d - 0.65, current ? current.nearest.d + 0.41 : 0)
-    const sorted = [...this.hides.filter(h => h.nearest.d >= min), ...this.hides.filter(h => h.nearest.d < min)]
-    const wasHere = h => h.id === this.lastSpot?.id && this.time < this.lastSpot.until
+    const min = Math.max(this.subject.d - 0.65, current ? current.nearest.d + 0.41 : 0)
+    const sorted = [
+      ...this.hides.filter((h) => h.nearest.d >= min),
+      ...this.hides.filter((h) => h.nearest.d < min),
+    ]
+    const wasHere = (h) => h.id === this.lastSpot?.id && this.time < this.lastSpot.until
     const target =
-      sorted.find(h => h !== current && !wasHere(h) && this.exitFor(h)) ??
-      sorted.find(h => h !== current && this.exitFor(h))
+      sorted.find((h) => h !== current && !wasHere(h) && this.exitFor(h)) ??
+      sorted.find((h) => h !== current && this.exitFor(h))
     if (!target) {
       this.notify('没有其他可用的藏身点')
       return
@@ -331,84 +404,35 @@ export class Session {
       this.notify('稍等片刻，再次出击', 0.86)
       return
     }
-    const surprise = !!this.hidden
-    if (surprise) this.unhide(true)
-    const p = this.player,
-      g = this.visitor
+    const surprise = !!this.hidden || this.disguised || this.surface !== 'floor'
+    if (this.hidden) this.unhide(true)
+    if (this.disguised) reveal(this)
+    const p = this.player
+    const target =
+      this.tracked && distance(this.tracked, p) < 5 && this.lineOfSight(p, this.tracked)
+        ? this.tracked
+        : this.nearestGuest(p, true)
     this.strike = 0.78
     this.cool = 2.71
     this.play('strike')
-    const a = distance(g, p) < 5 ? facing(p, g) : p.yaw + Math.PI
-    const impulse = Math.min(surprise ? 1.24 : 0.64, Math.max(0, distance(g, p) - 0.84))
-    slide(p, Math.sin(a) * impulse, Math.cos(a) * impulse, this.walkBlocks)
-    if (surprise && distance(g, p) < 5.5) {
-      // Face the visitor when bursting out, even if the cabinet had to use a side exit.
-      p.yaw = toYaw(p, g)
-      p.pitch = Math.atan2(-0.18, Math.max(0.83, distance(g, p)))
+    if (this.ghostType !== 'longhair') this.play(this.ghost.sound)
+    const a = distance(target, p) < 5 ? facing(p, target) : p.yaw + Math.PI
+    const impulse = Math.min(surprise ? 1.24 : 0.64, Math.max(0, distance(target, p) - 0.92))
+    if (this.surface === 'floor') slide(p, Math.sin(a) * impulse, Math.cos(a) * impulse, this.walkBlocks)
+    if (surprise && distance(target, p) < 5.5) {
+      p.yaw = toYaw(p, target)
+      p.pitch = Math.atan2(1.41 - p.y, Math.max(0.83, distance(target, p)))
     }
-    if (distance(g, p) > (surprise ? 5.15 : 4.02) || !this.lineOfSight(p, g))
-      this.notify('游客还在远处，靠近后再出击', 1.55)
-    else if (g.immune > 0) this.notify('游客仍在惊慌中', 1)
-    else this.react(surprise ? 'scream' : g.state === 'walk' ? 'freeze' : 'scream', p)
-  }
-  react(type, source) {
-    const g = this.visitor
-    if (g.immune > 0 || this.ending) return
-    g.look = facing(g, source)
-    g.immune = type === 'watch' ? 1.25 : 4.37
-    g.state = type
-    g.timer = { scream: 0.851, freeze: 1.927, watch: 1.274, run: 2.931 }[type]
-    if (type === 'scream' || type === 'run') this.play('scream', this.localSound(g))
-    if (type === 'freeze') this.play('gasp', this.localSound(g))
-    const description = {
-      scream: '游客吓得尖叫起来',
-      freeze: '游客吓得僵住了',
-      watch: '游客正盯着机关',
-      run: '游客转身逃跑了',
+    let hit,
+      nearby = false
+    for (const g of this.guests) {
+      if (distance(g, p) > (surprise ? 5.15 : 4.02) || !this.lineOfSight(p, g) || g.state === 'leave') continue
+      nearby = true
+      const type = surprise || g.fear > 0.31 || g.state === 'watch' ? 'scream' : 'freeze'
+      if (frighten(this, g, type, p, surprise ? 0.51 : 0.36) && (!hit || g === this.tracked)) hit = g
     }
-    this.notify(description[type], 1.48, type === 'watch' ? 'info' : 'alert')
-  }
-  updateGuest(dt) {
-    const g = this.visitor
-    g.timer = decay(g.timer, dt)
-    g.immune = decay(g.immune, dt)
-    if (!g.timer) {
-      if (g.state === 'freeze' || g.state === 'scream') {
-        g.timer = g.state === 'freeze' ? 1.85 : 3.29
-        g.state = 'run'
-        this.notify('游客正在逃跑', 1.21, 'alert')
-      } else g.state = 'walk'
-    }
-    const move = g.state === 'walk' || g.state === 'run'
-    g.speed = move ? (g.state === 'run' ? 3.19 : 1.064) : 0
-    const next = this.route.at(g.d + 0.57)
-    const target = move || g.state === 'wait' ? facing(g, next) : g.look
-    g.angle = turnToward(g.angle, target, dt * (move ? 6.51 : 8.261))
-    if (move) {
-      g.d = Math.min(this.route.length, g.d + g.speed * dt)
-      Object.assign(g, this.route.at(g.d))
-      g.stride += g.speed * dt * 5.05
-      if (this.time > this.guestFootTime) {
-        this.play('step', this.localSound(g))
-        this.guestFootTime = this.time + (g.state === 'run' ? 0.23 : 0.563)
-      }
-    }
-    for (const item of this.traps) {
-      const global = item.kind === 'scanner' || item.kind === 'strobe'
-      if (
-        !item.active ||
-        item.alerted ||
-        g.immune > 0 ||
-        (!global && (distance(g, item) > 4.7 || !clearLine(g, item, this.sightBlocks)))
-      )
-        continue
-      item.alerted = true
-      this.react({ scanner: 'freeze', strobe: 'run', tv: 'watch', projector: 'scream' }[item.kind], item)
-    }
-    if (g.d >= this.route.length) {
-      g.state = 'leave'
-      this.end()
-    }
+    if (hit) this.notify(hit.name + (hit.state === 'scream' ? '吓得尖叫起来' : '僵住了'), 1.48, 'alert')
+    else this.notify(nearby ? '游客仍在惊慌中' : '游客还在远处，靠近后再出击', 1.36)
   }
 
   chooseHide() {
@@ -457,6 +481,8 @@ export class Session {
     if (this.scanAmount < 1) return
     const ai = this.hunter
     if (choice === ai.target) {
+      stopRoaming(this)
+      this.apparition = null
       this.play('found')
       ai.inspections++
       choice.used = true
@@ -483,6 +509,9 @@ export class Session {
       item.opening = 1.72
     }
     ai.target = null
+    stopRoaming(this)
+    this.apparition = null
+    if (this.possession) possess(this)
     ai.phase++
     ai.lastAttack = this.time
     const strength = clamp(0.41 + ai.calm * 0.64 + ai.inspections * 0.064, 0.46, 1)
@@ -490,7 +519,10 @@ export class Session {
     // A positive world yaw turns the view left. If the visitor keeps checking left, emerge on the right.
     const flank = ai.side > 0.12 ? 1 : ai.side < -0.12 ? -1 : -item?.nearest.side || (ai.phase % 2 ? 1 : -1)
     // After a quiet stretch she can drop to the floor instead of always lunging upright.
-    const crawl = item?.kind === 'vent' || (ai.phase % 2 === 0 && item?.kind !== 'doll')
+    const crawl =
+      this.ghostType === 'crawler' ||
+      (this.ghostType === 'longhair' &&
+        (item?.kind === 'vent' || (ai.phase % 2 === 0 && item?.kind !== 'doll')))
     // The first cabinet opens slowly. Leave a beat for the eye behind the slats
     // and keep the figure at arm's length before the later, closer encounters.
     const hesitant = ai.phase === 1 && item?.kind === 'locker' && ai.strategy === '伏击'
@@ -514,6 +546,12 @@ export class Session {
     ai.retreat = 0
     ai.nextAt = this.time + 9.5 + (1 - ai.calm) * 3.5
     this.play(hesitant ? 'emerge' : 'attack', { strength, pan: ai.strategy === '侧袭' ? -0.68 * flank : 0 })
+    for (const g of this.guests) {
+      if (distance(g, p) < 6.2 && clearLine(g, p, this.sightBlocks)) {
+        frighten(this, g, g.id === 2 ? 'scream' : 'freeze', p, 0.41)
+      }
+    }
+    if (this.ghostType !== 'longhair') this.play(this.ghost.sound)
     if (strength > 0.815) this.flicker = 1.7
   }
   updateHunter(dt) {
@@ -573,9 +611,10 @@ export class Session {
         clearLine(p, t, this.sightBlocks)
       ) {
         t.used = true
-        this.trigger(t)
+        hauntProp(this, t)
       }
     }
+    direct(this, dt)
     if (this.time > this.pulseAt && this.fear > 0.263) {
       this.play('heart')
       this.pulseAt = this.time + 60 / this.heart
@@ -583,14 +622,22 @@ export class Session {
   }
   refresh() {
     const p = this.player
-    if (!this.hidden) {
+    if (!this.hidden && !this.phase) {
       const near = this.route.nearest(p, Math.max(0, this.progress - 4.8), this.progress + 9)
       this.progress = near.dist < 3.6 ? near.d : this.route.nearest(p).d
     }
     this.nearExit = distance(p, END) < 2.04 && clearLine(p, END, fixed)
     this.canHide = null
     this.closeTrap = null
-    if (this.asGhost && !this.hidden) {
+    findHosts(this)
+    if (
+      this.asGhost &&
+      !this.hidden &&
+      !this.possession &&
+      !this.disguised &&
+      !this.phase &&
+      this.surface === 'floor'
+    ) {
       let best = Infinity
       for (const item of this.hides) {
         const d = distance(item, p),
@@ -601,7 +648,7 @@ export class Session {
         }
       }
       this.closeTrap = this.traps.find(
-        t => distance(t, p) < 2.81 && Math.abs(diffAngle(p.yaw, toYaw(p, t))) < 0.86 && this.lineOfSight(t, p)
+        (t) => distance(t, p) < 2.81 && Math.abs(diffAngle(p.yaw, toYaw(p, t))) < 0.86 && this.lineOfSight(t, p)
       )
     }
   }
@@ -617,11 +664,7 @@ export class Session {
     this.time += dt
     if (this.ending) {
       this.ending += dt
-      if (this.asGhost) {
-        this.visitor.stride += dt * 4.62
-        this.visitor.angle = turnToward(this.visitor.angle, Math.PI, dt * 5)
-        this.visitor.z -= dt * 1.33
-      } else {
+      if (!this.asGhost) {
         const p = this.player
         p.yaw = turnToward(p.yaw, 0, dt * 6)
         p.pitch = mix(p.pitch, 0, dt * 5)
@@ -633,35 +676,7 @@ export class Session {
         this.play('end')
       }
     }
-    const p = this.player,
-      k = this.heldKeys
-    const dx = Number(k.has('KeyD')) - Number(k.has('KeyA'))
-    const dz = Number(k.has('KeyW')) - Number(k.has('KeyS'))
-    this.moving = !this.hidden && !!(dx || dz) && !this.ending
-    const fast = (k.has('ShiftLeft') || k.has('ShiftRight')) && !this.focus
-    const target = this.moving
-      ? this.asGhost
-        ? fast
-          ? 5.39
-          : 3.02
-        : fast
-          ? 4.28
-          : this.focus
-            ? 1.49
-            : 2.42
-      : 0
-    this.speed = mix(this.speed, target, Math.min(1, dt * 13))
-    if (this.moving) {
-      const rate = (dt * this.speed) / Math.hypot(dx, dz)
-      const s = Math.sin(p.yaw),
-        c = Math.cos(p.yaw)
-      slide(p, (c * dx - s * dz) * rate, (-s * dx - c * dz) * rate, this.walkBlocks)
-      this.stride += dt * this.speed * 4.37
-      if (this.time >= this.footTime) {
-        this.play('step', { relative: 0, light: this.asGhost })
-        this.footTime = this.time + (fast ? 0.279 : 0.493)
-      }
-    }
+    move(this, dt)
     this.refresh()
     this.cool = decay(this.cool, dt)
     this.strike = decay(this.strike, dt)
@@ -677,21 +692,12 @@ export class Session {
       Math.min(1, dt * 2.71)
     )
     if (!this.ending) {
-      if (this.asGhost) this.updateGuest(dt)
-      else this.updateHunter(dt)
+      haunting(this, dt)
+      if (!this.asGhost) this.updateHunter(dt)
+      if (this.guests.length) updateGuests(this, dt)
     }
-    let changed = false
-    for (let i = 0; i < gates.length; i++) {
-      const g = gates[i],
-        prior = this.gateOpen[i]
-      const open = g.end
-        ? g.end === 'exit' && !!this.ending
-        : distance(g, p) < 3.12 || (this.asGhost && distance(g, this.visitor) < 3.27)
-      if (open && !prior && distance(g, p) < 6) this.play('gate', this.localSound(g))
-      this.gateOpen[i] = clamp(prior + (open ? dt * 2.25 : -dt * 1.313), 0, 1)
-      if (this.gateOpen[i] !== prior) changed = true
-    }
-    if (changed) this.syncDoors()
+    if (this.asGhost) walkOut(this, dt)
+    updateFixtures(this, dt)
     for (const t of this.props) {
       t.opening = decay(t.opening, dt)
       t.active = decay(t.active, dt)

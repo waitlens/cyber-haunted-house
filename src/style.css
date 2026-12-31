@@ -358,6 +358,9 @@ kbd {
   gap: 0;
   margin-bottom: 14px;
 }
+/* Switch the ink and paper together so the active label stays legible.
+   The cast photographs retain their own zoom and exposure transitions. */
+.tabs button, .cast-card { transition: none; }
 .tabs button { flex: 1; font: bold 16px var(--serif); height: 40px; }
 .tabs button:hover { color: var(--seal); background: #4f33140d; }
 .tabs .chosen, .tabs button.chosen:hover { color: var(--fg); background: #353427; }
@@ -454,4 +457,126 @@ kbd {
 .reduce .cover-image, .reduce .motes i { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Three prints from the landing camera, on the register's yellowing paper. */
+.modal.casting {
+  width: min(955px, 93vw, 125vh);
+  padding: clamp(23px, 3.8vh, 39px);
+  scrollbar-color: #6d5e44 transparent;
+}
+.casting .modal-actions { display: none; }
+.casting .modal-body { margin-top: clamp(16px,2.8vh,26px); }
+.cast-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(10px,1.5vw,21px); }
+.cast-card {
+  text-align: left;
+  align-items: stretch;
+  justify-content: start;
+  flex-direction: column;
+  gap: 0;
+  color: #28271e;
+  background: #f2e6c991;
+  box-shadow: 0 2px 7px #5b482221;
+  border: 1px solid #50412f8c;
+  padding: clamp(5px,.93vh,9px);
+  white-space: normal;
+}
+.cast-card:focus {
+  color: var(--fg);
+  background: #322e21;
+  outline: 2px solid var(--seal);
+  outline-offset: 3px;
+}
+.cast-photo { display: block; position: relative; width: 100%; overflow: hidden; background: #161711; }
+.cast-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 0.87;
+  object-fit: cover;
+  filter: sepia(.32) saturate(.67) brightness(.83);
+  transition: transform .23s ease, filter .23s ease;
+}
+.cast-card:focus img { filter: none; transform: scale(1.025); }
+.cast-photo::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 34px 4px #18160980;
+  background: repeating-linear-gradient(transparent 0 2px, #15150824 3px, transparent 4px);
+}
+.cast-photo i, .film-label {
+  position: absolute;
+  z-index: 1;
+  color: #eee5ce;
+  letter-spacing: .11em;
+}
+.cast-photo i {
+  writing-mode: vertical-rl;
+  top: 10px;
+  left: 10px;
+  padding: 9px 5px;
+  background: #73251dec;
+  box-shadow: inset 0 0 0 2px #812c20,inset 0 0 0 3px #e8c6a678;
+  font: 600 clamp(12px,1.51vh,15px) var(--serif);
+}
+.film-label { right: 5%; bottom: 5%; font: 12px var(--mono); text-shadow: 0 1px 3px #171308; }
+.cast-info { display: flex; flex-direction: column; padding: .9em .63em .5em; font-size: clamp(12px,1.56vh,15px); }
+.cast-info strong {
+  font: bold clamp(19px,2.88vh,26px) var(--serif);
+  letter-spacing: .094em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cast-info strong span { opacity: 0; }
+.cast-card:focus strong span { opacity: 1; }
+.cast-info em { font: 500 .94em var(--serif); margin: .43em 0 .81em; opacity: .76; }
+.cast-info > span:last-child { line-height: 1.65; }
+.cast-skill { display: flex; align-items: center; gap: 7px; font-weight: bold; margin-bottom: .48em; color: var(--seal); }
+.cast-card:focus .cast-skill { color: #f0af8a; }
+.cast-skill kbd { font: 600 12px var(--mono); }
+.cast-note {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2.2vh;
+  color: var(--faded);
+  font: 500 14px var(--serif);
+  letter-spacing: .06em;
+}
+@media(max-width:840px),(max-height:610px){
+  .cast-info em { display:none; }
+  .cast-info strong { margin-bottom: 7px; font-size: 18px; }
+  .cast-info { font-size: 12px; }
+  .cast-info > span:last-child { line-height:1.46; }
+  .cast-note { font-size:12px; }
+  .cast-photo img { aspect-ratio:1.14; object-position:50% 21%; }
+}
+@media(max-width:620px) {
+  .modal.casting { width:94vw; padding:24px 19px; }
+  .cast-grid { grid-template-columns: 1fr; }
+  .cast-card { flex-direction:row; align-items:center; }
+  .cast-photo { width:37%; flex-shrink:0; }
+  .cast-photo img { aspect-ratio:0.84; }
+  .cast-info { padding:.43em .77em; flex:1; }
+  .cast-photo i,.film-label,.cast-note span+span { display:none; }
+}
+.field-guide { width: min(958px, 95vw); }
+.field-guide #guide .note { min-height: auto; }
+@media (min-width: 871px) {
+  .field-guide .tips {
+    display: grid;
+    grid-template-rows: repeat(10, minmax(34px, auto));
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    column-gap: 3.2%;
+  }
+  .field-guide .tip-line { min-height: clamp(34px,4.5vh,42px); }
+}
+@media (max-width: 870px) {
+  .field-guide { width: min(512px, 95vw); }
+}
+@media (max-width: 455px) {
+  .tip-line span + span { flex-wrap: wrap; justify-content: end; }
+  .tip-line span:first-child { min-width: 9em; }
 }

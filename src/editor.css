@@ -316,3 +316,26 @@
   .edit-brand h2 { display: none; }
   .edit-main-actions .btn { padding-inline: 6px; }
 }
+#crew {
+  font-weight: 600;
+  border: 1px solid #8d7e60;
+  background: #faf2da70;
+  gap: .5em;
+  padding: 0 .67em;
+  height: 35px;
+}
+#crew-label { font-weight: 400; font-size: .93em; border-left: 1px solid var(--ink-line); padding-left: .7em; }
+#crew:hover, #crew.selected { color: var(--seal); background: #f2e7c8; }
+.arrival b { display: flex; align-items: center; gap: 9px; }
+.arrival i { height: .67em; width: .67em; border-radius: 50%; }
+.arrival span { margin-right: auto; margin-left: .5em; font-size: .89em; color: var(--faded); }
+.arrival .btn { height: 32px; font-size: .93em; padding: 0 11px; }
+@media (max-width: 905px) {
+  #crew-label { display: none; }
+  #crew { height: 32px; font-size: 13px; }
+}
+@media (max-width: 535px) {
+  #crew svg, .save-state i { display: none; }
+  #crew { padding: 0 .42em; }
+  #fit { width: 40px; font-size: 12px; }
+}

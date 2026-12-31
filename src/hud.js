@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { $, key } from './ui.js'
 import { icon } from './icons.js'
-import { clamp, distance, propTypes, TRAPS, zone } from './level.js'
+import { clamp, distance, propTypes, zone } from './level.js'
 import { timecode } from './render/displays.js'
-import { reactions } from './simulation.js'
+import { reactions } from './guests.js'
+import { abilities, ghostPrompt, roster } from './abilities.js'
 import { drawPlan, fitPlan } from './blueprint.js'
 import './hud.css'
 
@@ -24,7 +25,7 @@ export class Hud {
       <div class="record"><i></i> REC <time id="counter">00:00:00</time><span class="battery"></span></div>
       <div id="feed" hidden><span>监控　07</span></div>
       <div class="status">
-        <div class="chapter">${icon(ghost ? 'ghost' : 'visitor', 33)}<strong>${ghost ? '鬼怪' : '游客'}</strong><i></i><b id="zone"></b></div>
+        <div class="chapter">${icon(ghost ? 'ghost' : 'visitor', 33)}<strong>${ghost ? game.ghost.name : '游客'}</strong><i></i><b id="zone"></b>${ghost ? '<span id="posture"></span>' : ''}</div>
         <div id="objective"></div>
       </div>
       <div class="play-keys">${key('Tab')} 地图 <span></span> ${key('Esc')} 菜单</div>
@@ -34,26 +35,27 @@ export class Hud {
       ${
         ghost
           ? `<div id="tracking"><span></span><i></i></div>
-        <div class="abilities">${TRAPS.map(
-          (kind, i) => `
-          <div class="ability" id="trap-${kind}">${key(i + 1)}${icon(kind, 21)}<b>${propTypes[kind].name}</b><small></small></div>`
-        ).join('')}</div>
-        <div class="corner-hint"><div>${key('空格')}<span id="attack"></span></div><div>${key('Q')}<span id="warp"></span></div></div>`
+        <div class="abilities" id="hotbar"></div>
+        <div id="support"><div id="supplement"></div><div>${key('B')} 切换右键声音</div></div>
+        `
           : `<div class="corner-hint"><div>${key('F')} 开关手电</div><div>${key('按住右键')} 聚光扫描</div></div>`
       }
+      ${game.guests.length ? '<div id="roster"></div><div id="speech" hidden></div>' : ''}
       <div id="route-board" hidden>
         <div class="board-title">${icon('map')} 槐荫公寓 · 七号楼 <i></i> 游览路线</div>
         <canvas id="radar"></canvas>
-        <div class="board-note">三角标指示当前位置与朝向${ghost ? '　·　赭色圆点为游客' : ''}　·　松开 Tab 收起</div>
+        <div class="board-note">三角标指示当前位置与朝向${ghost ? '　·　彩色圆点为游客，空心圈为本体' : game.withFriends ? '　·　彩色圆点为同伴' : ''}　·　松开 Tab 收起</div>
       </div>
       <div id="fadeout"></div>`
     this.vec = new T.Vector3()
     this.mapTime = -1
   }
   track(camera) {
-    const { visitor: g, player: p, hidden } = this.game
-    const screen = this.vec.set(g.x, 2.08, g.z).project(camera)
-    const behind = screen.z > 1
+    const { eye: p, hidden } = this.game
+    const g = this.game.subject
+    const height = Math.cos(camera.rotation.z) < -0.45 ? -0.06 : g.state === 'hide' ? 1.53 : 2.08
+    const screen = this.vec.set(g.x, height, g.z).project(camera)
+    const behind = screen.z > 1 || screen.z < -1 || !Number.isFinite(screen.x)
     let x = screen.x,
       y = screen.y
     if (behind) {
@@ -61,48 +63,40 @@ export class Hud {
       y = 0
     }
     const node = $('tracking')
-    const range = distance(g, p)
+    const range = distance(g, this.game.possession ?? p)
+    node.hidden =
+      (!!this.game.possession && !this.game.possession.mobile) || !!this.game.phase || !!this.game.ending
+    if (node.hidden) return
     const opportunity =
       hidden && range < 4.5 && !this.game.cool && !g.immune && this.game.lineOfSight(this.game.returnPos, g)
     const border = Math.abs(x) > 0.836 || Math.abs(y) > 0.686 || behind
     node.className = (border ? 'away ' : '') + (range < 4.1 ? 'close' : '')
-    node.style.left = clamp((x + 1) * 50, 8.1, 91.9) + '%'
-    let top = clamp((1 - y) * 50, 17.2, 73.4)
+    const left = clamp((x + 1) * 50, 8.1, 91.9)
+    let top = clamp((1 - y) * 50, 17.2, 70.4)
+    if (Math.abs(x) > 0.47 && top < 44) top = 45
     if (this.game.noticeLeft && Math.abs(x) < 0.42 && top > 20 && top < 35) top = 19.7
-    node.style.top = top + '%'
-    const arrow = border ? icon(Math.abs(x) > 0.81 ? (x < 0 ? 'back' : 'arrow') : y < 0 ? 'down' : 'up', 14) : ''
-    update(
-      node.firstElementChild,
-      `${arrow}${opportunity ? '出击时机' : reactions[g.state]} <b>${range.toFixed(1)} 米</b>`
-    )
+    node.style.transform = `translate(${left}vw, ${top}vh) translate(-50%, -100%)`
+    const arrow = border
+      ? icon(Math.abs(x) > 0.81 ? (x < 0 ? 'back' : 'arrow') : y < 0 ? 'down' : 'up', 14)
+      : ''
+    const label = node.firstElementChild
+    update(label, `${arrow}${g.name} · ${opportunity ? '出击时机' : reactions[g.state]} <b></b>`)
+    update(label.lastElementChild, range.toFixed(1) + ' 米')
   }
   update(camera) {
     const sim = this.game,
       ghost = sim.asGhost
     const hidden = sim.byId.get(sim.hidden)
-    const near = sim.canHide ?? sim.closeTrap
-    update($('zone'), zone(sim.player))
+    update($('zone'), zone((ghost && sim.possession) || (sim.phase && sim.phase.from) || sim.player))
+    if (sim.guests.length) roster(sim)
     let prompt = ''
     let objective
     if (ghost) {
       this.track(camera)
-      objective = hidden ? '等待游客靠近，抓准时机跳出' : '利用藏身点和机关惊吓游客'
-      if (hidden) prompt = (sim.cool ? '' : `${key('空格')} 跳出惊吓 <i></i> `) + `${key('E')} 安静离开`
-      else if (near && !sim.strike)
-        prompt = `${key('E')} ${sim.canHide ? '藏入' : '启动'}${propTypes[near.kind].name}`
-      update($('attack'), sim.cool > 0.05 ? `恢复中 ${sim.cool.toFixed(1)} 秒` : hidden ? '跳出' : '出击')
-      update($('warp'), sim.warp > 0.05 ? `移形 ${sim.warp.toFixed(1)} 秒` : '移形')
-      $('slits').hidden = !hidden
-      if (hidden) $('slits').className = hidden.kind
-      for (const kind of TRAPS) {
-        const obj = sim.remote(kind),
-          el = $('trap-' + kind)
-        el.className = 'ability' + (!obj ? ' absent' : obj.active ? ' active' : obj.cool ? ' cooling' : '')
-        update(
-          el.lastElementChild,
-          obj ? (obj.active ? '生效中' : obj.cool ? Math.ceil(obj.cool) + '秒' : '') : '未布置'
-        )
-      }
+      abilities(sim)
+      prompt = ghostPrompt(sim)
+      $('slits').hidden = !hidden && !sim.disguised && !sim.possession
+      $('slits').className = hidden ? hidden.kind : sim.disguised ? 'doll' : sim.possession ? 'possessed' : ''
     } else {
       objective = sim.nearExit ? '已抵达出口' : sim.guidance ? '沿粉笔箭头找到出口' : '找到出口，按 M 显示引导'
       if (sim.progress < 9 && !sim.hunter.inspections && sim.hunter.target?.rustled && !sim.ambush) {
@@ -113,7 +107,7 @@ export class Hud {
       else if (!sim.lamp) prompt = key('F') + ' 打开手机手电'
       $('sweep').style.setProperty('--pct', sim.scanAmount * 360 + 'deg')
     }
-    update($('objective'), objective)
+    if (!ghost) update($('objective'), objective)
     $('prompt').hidden = !prompt || !!sim.ending
     update($('prompt'), prompt)
     $('message').hidden = !sim.noticeLeft || !!sim.ending
@@ -122,7 +116,7 @@ export class Hud {
     update($('counter'), timecode(sim.time))
     $('feed').hidden = !sim.ar
     $('feed').style.opacity = String(clamp(sim.ar, 0, 1))
-    $('effect').className = sim.shock > 0.35 ? 'impact' : ''
+    $('effect').className = sim.shock > 0.35 ? 'impact' : sim.phase ? 'phasing' : sim.frenzy ? 'frenzy' : ''
     $('fadeout').style.opacity = String(clamp((sim.ending - 0.65) / 0.81, 0, 1))
     $('capture').hidden = !!document.pointerLockElement || !!sim.ending
     const board = $('route-board')
@@ -137,9 +131,12 @@ export class Hud {
       const ctx = canvas.getContext('2d')
       ctx.clearRect(0, 0, 1080, 762)
       drawPlan(ctx, fitPlan(1080, 762, 56), sim.layout, sim.route, {
-        player: sim.player,
+        player: sim.eye,
         asGhost: ghost,
-        guest: ghost ? sim.visitor : null,
+        guests: sim.guests,
+        tracked: sim.tracked,
+        sound: sim.soundSource,
+        origin: ghost && sim.possession ? sim.player : null,
       })
     } else if (board.hidden) this.mapTime = -1
   }

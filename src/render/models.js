@@ -29,8 +29,15 @@ const names = [
   'claw',
   'visitor',
   'ghost',
+  'paper',
+  'crawler',
+  'paper_hand',
+  'crawler_hand',
+  'friend',
+  'companion',
 ]
 const templates = new Map()
+const clips = new Map()
 // Each LOD shares position, normal and material buffers with the GLB. Only its index changes.
 // The simplifier operates in metres so small close-ups keep their silhouette.
 const levels = new WeakMap()
@@ -101,8 +108,11 @@ function pack(meshes, name) {
     const color = mat.color.clone().convertLinearToSRGB()
     const glow = glows[mat.name] ?? [0, 0, 0]
     const c = [color.r * 255, color.g * 255, color.b * 255, (1 - mat.roughness) * 196 + mat.metalness * 55]
-    const e = glow.map(n => Math.round(n * 127))
-    if (['sign', 'lantern', 'vent', 'altar'].includes(name) && ['chalk', 'ink', 'paper', 'gold'].includes(mat.name)) {
+    const e = glow.map((n) => Math.round(n * 127))
+    if (
+      ['sign', 'lantern', 'vent', 'altar'].includes(name) &&
+      ['chalk', 'ink', 'paper', 'gold'].includes(mat.name)
+    ) {
       keep.fill(1, v, v + g.attributes.position.count)
     }
     pos.set(g.attributes.position.array, v * 3)
@@ -128,7 +138,7 @@ function pack(meshes, name) {
 function convert(obj, name) {
   // GLTFLoader expands a multi-material mesh into unnamed primitives. A
   // single-material joint (e.g. the skirt) may itself be a Mesh with children.
-  const primitive = child => child.isMesh && !child.userData.name
+  const primitive = (child) => child.isMesh && !child.userData.name
   const m = obj.isMesh ? [obj] : obj.children.filter(primitive)
   const node = m.length ? new T.Mesh(pack(m, name), null) : new T.Group()
   node.name = obj.name
@@ -152,10 +162,13 @@ export async function loadModels(onProgress) {
   await Promise.all([MeshoptSimplifier.ready, loadSurfaces()])
   let done = 0
   await Promise.all(
-    names.map(async name => {
+    names.map(async (name) => {
       if (!templates.has(name)) {
-        const { scene } = await loader.loadAsync(import.meta.env.BASE_URL + 'models/' + name + '.glb')
+        const { scene, animations } = await loader.loadAsync(
+          import.meta.env.BASE_URL + 'models/' + name + '.glb'
+        )
         templates.set(name, convert(scene.children[0], name))
+        if (animations.length) clips.set(name, animations[0])
       }
       onProgress?.(++done, names.length)
     })
@@ -165,7 +178,7 @@ export function model(name, material) {
   const root = templates.get(name).clone()
   const joints = {},
     meshes = []
-  root.traverse(node => {
+  root.traverse((node) => {
     joints[node.name] = node
     if (node.isMesh) {
       node.material = material
@@ -174,11 +187,84 @@ export function model(name, material) {
     }
   })
   root.joints = joints
+  root.asset = name
+  const clip = clips.get(name)
+  if (clip) {
+    // Each instance (CCTV double, emulsion, in-room figure) samples its
+    // own pivots. Sampling absolute time also works when a feed skips frames.
+    const tracks = clip.tracks.map((t) => {
+      const [joint, property] = t.name.split('.')
+      return [joints[joint][property], t.createInterpolant()]
+    })
+    const start = clip.tracks[0].times[0]
+    root.pose = (seconds) => {
+      const t = start + (seconds % (clip.duration - start))
+      for (const [property, sampler] of tracks) property.fromArray(sampler.evaluate(t))
+    }
+  }
   let current = 0
-  root.detail = level => {
+  root.detail = (level) => {
     if (current === level) return
     for (const { node, lod } of meshes) node.geometry = lod[level]
     current = level
   }
   return root
+}
+
+// A rigid palette is sufficient for the cast's jointed clothing and faces.
+// Keep all animated pivots (including the eyes and phone hand), but submit
+// one draw per person. The four LODs share buffers, as for the architecture.
+const outfits = new Map()
+function joinParts(parts) {
+  const meshes = parts.map((part) => part.geometry)
+  const size = meshes.reduce((n, g) => n + g.attributes.position.count, 0)
+  const full = new T.BufferGeometry()
+  for (const [key, a] of Object.entries(meshes[0].attributes)) {
+    const data = new a.array.constructor(a.itemSize * size)
+    let offset = 0
+    for (const g of meshes) {
+      const src = g.attributes[key].array
+      data.set(src, offset)
+      offset += src.length
+    }
+    full.setAttribute(key, new T.BufferAttribute(data, a.itemSize, a.normalized))
+  }
+  const pivots = new Uint8Array(size)
+  let base = 0
+  for (const [i, g] of meshes.entries()) {
+    pivots.fill(i, base, base + g.attributes.position.count)
+    base += g.attributes.position.count
+  }
+  full.setAttribute('pivot', new T.BufferAttribute(pivots, 1))
+  return [0, 1, 2, 3].map((lod) => {
+    const result = new T.BufferGeometry()
+    for (const [key, a] of Object.entries(full.attributes)) result.setAttribute(key, a)
+    const triangles = []
+    let offset = 0
+    for (const g of meshes) {
+      const choice = levels.get(g)?.[lod] ?? g
+      for (const j of choice.index.array) triangles.push(offset + j)
+      offset += g.attributes.position.count
+    }
+    result.setIndex(triangles)
+    result.boundingSphere = new T.Sphere(new T.Vector3(0, 0.92, 0), 1.58)
+    return result
+  })
+}
+
+export function visitorModel(name, palette) {
+  const rig = model(name, null)
+  const parts = []
+  rig.traverse((o) => {
+    if (o.isMesh) parts.push(o)
+  })
+  if (!outfits.has(name)) outfits.set(name, joinParts(parts))
+  const lod = outfits.get(name)
+  const actor = new T.Mesh(lod[0], palette.person(parts.map((o) => o.matrixWorld)))
+  actor.joints = rig.joints
+  actor.detail = (i) => {
+    actor.geometry = lod[i]
+  }
+  actor.applyPose = () => rig.updateMatrixWorld(true)
+  return actor
 }

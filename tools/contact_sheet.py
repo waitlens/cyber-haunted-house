@@ -5,7 +5,8 @@ from math import ceil
 root = Path(__file__).resolve().parents[1]
 here = root / 'blender/previews'
 models = [
-    ('ghost','四〇七住户'),('visitor','游客'),('claw','缠线的手'),('grip','握持手'),('phone','录像手机'),('puppet','吊线娃娃'),
+    ('ghost','长发女鬼'),('paper','纸扎人 · 引魂'),('crawler','爬行鬼'),('visitor','陈远'),('friend','阿宁'),('companion','小路'),
+    ('claw','缠线的手'),('paper_hand','扎纸手'),('crawler_hand','井底的手'),('grip','握持手'),('phone','录像手机'),('puppet','吊线娃娃'),
     ('locker','旧木柜'),('vent','通风口'),('doll','纸扎人'),('projector','镜中影'),('tv','雪花电视'),('strobe','闪烁灯管'),
     ('scanner','监控机'),('altar','供桌香炉'),('cart','转运床'),('well','封井'),('umbrella','油纸伞'),('desk','旧课桌'),
     ('sign','公寓木牌'),('tube','壁灯管'),('lamp','日光吊灯'),('cables','旧电线'),('monitor','监视屏'),('exhaust','排风扇'),

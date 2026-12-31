@@ -21,7 +21,7 @@ def surfaces():
         material(name,tint,r,0.,tex=tex)
 
 
-def fingers(curl=.77, detail=True):
+def fingers(curl=.77, detail=True, hook=0.):
     """Right hand. +Y is the back, thumb on the inside. Scale in metres."""
     lathe('bone',[(-.109,.023,.015,.007,-.003),(-.096,.046,.019,.001,-.003),
          (-.082,.051,.019,0,-.003),(-.051,.045,.022),(-.019,.037,.022),(.012,.033,.024)],16,power=.78)
@@ -49,7 +49,7 @@ def fingers(curl=.77, detail=True):
         nail_dir=V((0,cos(bend*1.33),-sin(bend*1.33)))
         u=r.lerp(tip,.24)+nail_dir*w*.83
         v=tip+nail_dir*w*.69
-        end=tip+(tip-r)*(.21+.32*(i==0))+nail_dir*w*.47
+        end=tip+(tip-r)*(.21+.32*(i==0)+hook)+nail_dir*w*.47
         sweep('nail',[u,u.lerp(v,.276),v,end],[w*.41,w*.64,w*.62,w*.21],7)
         sweep('tip',[v,end, end+(end-v)*.18],[w*.655,w*.23,.0004],6)
         if detail:
@@ -310,5 +310,4 @@ def creep(o):
 
 
 if __name__=='__main__':
-    run({'ghost':(ghost,((.583,-2.923,1.255),(0,0,.865),53),haunt),
-         'claw':(claw,((-.361,.863,.062),(0,0,.031),55))})
+    run({'claw':(claw,((-.361,.863,.062),(0,0,.031),55))})

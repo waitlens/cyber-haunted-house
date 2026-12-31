@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { roomPower } from './materials.js'
 import { rng } from './light.js'
 
 // World-space particles wrap outside the camera's view. The flashlight picks out the closest specks.
@@ -13,6 +14,7 @@ export function dust(uniforms) {
     depthWrite: false,
     blending: T.AdditiveBlending,
     vertexShader: /* glsl */ `
+      ${roomPower}
       uniform float time, ghostSight, beamPower, mains, rasterHeight;
       uniform vec3 beamOrigin, beamDir;
       varying vec4 tint;
@@ -27,7 +29,7 @@ export function dust(uniforms) {
         float weight=smoothstep(.31,1.06,d)*(1.-smoothstep(3.2,4.87,d));
         float beam=beamPower*smoothstep(.851,.993,dot(normalize(p-beamOrigin),beamDir));
         vec3 color=vec3(1.,.967,.826);
-        float brightness=mains*.096+beam*.18;
+        float brightness=mains*circuit(p)*.096+beam*.18;
         tint=vec4(color,weight*brightness*(.772+.218*sin(time*1.119+phase)));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
         gl_PointSize=clamp((.003+.008*position.y)*rasterHeight/max(d,.1),1.04,3.74);
@@ -48,7 +50,9 @@ export function dust(uniforms) {
 // A small amount of diffused light around each practical and thin plumes at
 // the censers. Batch all of them into a depth-tested point draw. No blur pass.
 export function haze(uniforms, sources) {
-  const xyz = [], colors = [], params = []
+  const xyz = [],
+    colors = [],
+    params = []
   for (const { x, y, z, color, opacity, radius, plume } of sources) {
     const n = plume ? 35 : 1
     for (let i = 0; i < n; i++) {
@@ -67,6 +71,7 @@ export function haze(uniforms, sources) {
     depthWrite: false,
     blending: T.AdditiveBlending,
     vertexShader: /* glsl */ `
+      ${roomPower}
       attribute vec3 params, tint;
       uniform float time, mains, rasterHeight;
       varying vec4 fog;
@@ -83,7 +88,7 @@ export function haze(uniforms, sources) {
           radius+=t*.213;
           alpha*=smoothstep(.0,.096,t)*(1.-t)*(1.-t*.73);
         } else {
-          alpha*=mains;
+          alpha*=mains*circuit(p);
         }
         vec4 mv=viewMatrix*vec4(p,1.);
         float d=length(mv.xyz);

@@ -8,7 +8,7 @@ try {
   const errors = errorsOn(page)
   await page.goto(url)
   const result = await page.evaluate(async () => {
-    const { Effects } = await import('/src/audio.js')
+    const { Effects } = await import(new URL('src/audio.js',location.href).href)
     const rate = 24000
     const context = new OfflineAudioContext(2, 4 * rate, rate)
     const settings = { volume: 0.65, sound: true }

@@ -15,7 +15,7 @@ export function toast(text) {
   }, 2500)
 }
 export const choices = [
-  ['ghost', '扮演鬼怪', '藏在暗处，等游客走近'],
+  ['ghost', '扮演鬼怪', '穿墙附身，吓散同行的朋友'],
   ['visitor', '扮演游客', '举起手机，寻找出口'],
   ['editor', '老板模式', '布置道具，绘制游览路线'],
 ]

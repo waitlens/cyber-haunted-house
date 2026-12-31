@@ -28,7 +28,7 @@ function assertRoute(layout) {
 test('the main floorplan and every authored waypoint have clearance', () => {
   const layout = defaultLayout()
   assert.ok(validLayout(layout))
-  assert.ok(layout.props.every(p => canPlace(p, layout)))
+  assert.ok(layout.props.every((p) => canPlace(p, layout)))
   assertRoute(layout)
 })
 test('the solver detours around freely placed props without user waypoints', () => {
@@ -62,7 +62,7 @@ test('disconnected layouts and corrupt saved data are rejected', () => {
 })
 test('local storage round-trips the full layout and degrades safely', () => {
   const storage = new Map()
-  globalThis.localStorage = { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) }
+  globalThis.localStorage = { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) }
   storage.set(STORE, '{broken')
   assert.equal(readLayout(), null)
   const layout = loadOrDefault()
@@ -87,7 +87,7 @@ test('the original V1 save key, ids and footprints still load without rewriting 
   const v1 = JSON.parse(bytes)
   assert.equal(STORE, 'cyber-haunted-house.layout.v1')
   const previous = globalThis.localStorage
-  globalThis.localStorage = { getItem: key => key === STORE ? bytes : null }
+  globalThis.localStorage = { getItem: (key) => (key === STORE ? bytes : null) }
   try {
     const restored = readLayout()
     assert.deepEqual(restored, v1)
@@ -108,19 +108,46 @@ test('wall collision prevents tunnelling even for a long motion', () => {
   assert.ok(p.z < 21.65 && !pointBlocked(p, blocks))
 })
 test('each GLB has geometry, a preview and the expected articulated parts', () => {
-  const files = readdirSync('public/models').filter(f => f.endsWith('.glb'))
+  const files = readdirSync('public/models').filter((f) => f.endsWith('.glb'))
   const joints = {
     exhaust: ['rotor'],
-    puppet: ['skull'],
+    puppet: ['skull', 'strings'],
     door: ['shutterR', 'shutterL'],
     locker: ['hinge'],
     vent: ['hatch'],
-    ghost: ['face', 'spine', 'mandible', 'skirt', 'knees', 'armL', 'armR', 'forearmL', 'forearmR', 'wristL', 'wristR'],
+    ghost: [
+      'face',
+      'spine',
+      'mandible',
+      'skirt',
+      'knees',
+      'armL',
+      'armR',
+      'forearmL',
+      'forearmR',
+      'wristL',
+      'wristR',
+    ],
     visitor: ['legL', 'legR', 'kneeR', 'forearmL', 'mouth', 'eyes', 'brows'],
+    paper: ['waist', 'shinL', 'shinR', 'armL', 'armR', 'mask', 'ribbon'],
+    crawler: [
+      'thorax',
+      'jaw',
+      'skull',
+      'palmL',
+      'palmR',
+      'thighL',
+      'thighR',
+      'elbowL',
+      'elbowR',
+      'calfL',
+      'calfR',
+    ],
     doll: ['mask'],
     projector: ['halo'],
   }
-  assert.equal(files.length, 36)
+  joints.companion = joints.friend = joints.visitor
+  assert.equal(files.length, 42)
   for (const name of [
     'window',
     'apartment',
@@ -129,6 +156,8 @@ test('each GLB has geometry, a preview and the expected articulated parts', () =
     'cables',
     'tube',
     'claw',
+    'paper_hand',
+    'crawler_hand',
     'ghost',
     'visitor',
     ...Object.keys(joints),
@@ -154,13 +183,20 @@ test('each GLB has geometry, a preview and the expected articulated parts', () =
     assert.equal(bytes.readUInt32LE(4), 2)
     const data = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)))
     assert.ok(data.meshes.length > 0)
+    if (['ghost', 'paper', 'crawler'].includes(name)) {
+      const clip = data.animations.find((a) => a.name === name + 'Loop')
+      assert.ok(clip.channels.length >= 8)
+      const moving = clip.channels.filter((c) => data.accessors[clip.samplers[c.sampler].input].count > 2)
+      assert.ok(new Set(moving.map((c) => c.target.node)).size >= 5)
+      assert.ok(statSync('public/art/cast/' + name + '.webp').size > 8192)
+    }
     for (const mesh of data.meshes) {
       for (const { attributes } of mesh.primitives) {
         assert.ok(Number.isInteger(attributes.TEXCOORD_0), name + ' lacks material UVs')
       }
     }
     if (Object.hasOwn(propTypes, name)) assert.ok(statSync('public/art/props/' + name + '.webp').size > 512)
-    for (const joint of joints[name] ?? []) assert.ok(data.nodes.some(n => n.name === joint))
+    for (const joint of joints[name] ?? []) assert.ok(data.nodes.some((n) => n.name === joint))
     const preview = readFileSync('blender/previews/' + name + '.png')
     assert.equal(preview.readUInt32BE(16), 720)
     assert.equal(preview.readUInt32BE(20), 720)
@@ -185,7 +221,7 @@ test('visibility rejects occluded rooms and keeps visible edges, including a sli
   const { box, gateLeaves, gates, fixed } = await import('../src/level.js')
   const camera = { position: { x: 0, z: 14 }, rotation: { x: 0, y: 0 }, fov: 71, aspect: 16 / 9 }
   const screen = box(0, 5, 1, 1)
-  const visible = amount => sightTest(camera, [...fixed, ...gateLeaves(gates.map(() => amount))], 17)
+  const visible = (amount) => sightTest(camera, [...fixed, ...gateLeaves(gates.map(() => amount))], 17)
   assert.equal(visible(0)(screen), false)
   assert.equal(visible(0.1)(screen), true)
   assert.equal(visible(1)(box(0, 18, 1, 1)), false)

@@ -3,6 +3,16 @@ import { surfaceMap } from './models.js'
 
 // All swatches and camera passes use display-space values. The four slices of
 // irradiance are contiguous in the atlas so a light costs two bilinear samples.
+// The same six circuits drive baked irradiance, bulb emission, haze and
+// painted signs, even when the lens is on the other side of an open door.
+export const roomPower = /* glsl */ `
+uniform vec3 westPower, eastPower;
+float circuit(vec3 p) {
+  if (p.x<10.) return p.z>10. ? westPower.x : westPower.y;
+  if (p.x<26.) return p.z<14. ? westPower.z : eastPower.x;
+  return p.z>10. ? eastPower.y : eastPower.z;
+}
+`
 const sampleLight = /* glsl */ `
 uniform sampler2D lightField;
 vec4 lighting(vec3 p) {
@@ -17,9 +27,15 @@ vec4 lighting(vec3 p) {
 }
 `
 const vertex = /* glsl */ `
+${roomPower}
+varying float linePower;
 #ifdef VERTEX_LIGHT
   ${sampleLight}
   varying vec4 nearby;
+#endif
+#ifdef JOINTS
+  uniform mat4 joints[JOINTS];
+  attribute float pivot;
 #endif
 attribute vec4 surface;
 attribute vec3 radiance;
@@ -31,7 +47,14 @@ varying vec4 finish;
   varying vec4 mirrorPos;
 #endif
 void main() {
-  vec4 world = modelMatrix * vec4(position,1.);
+  #ifdef JOINTS
+    mat4 part=joints[int(pivot)];
+    vec4 world=modelMatrix*(part*vec4(position,1.));
+    N=mat3(modelMatrix)*(mat3(part)*normal);
+  #else
+    vec4 world=modelMatrix*vec4(position,1.);
+    N=mat3(modelMatrix)*normal;
+  #endif
   #ifdef MONSTER
     // Let the hair and soaked hem pool against the floor during a crawl.
     float drag=max(.016-world.y,0.);
@@ -39,10 +62,10 @@ void main() {
     world.y+=drag;
   #endif
   P=world.xyz;
+  linePower=circuit(P);
   #ifdef VERTEX_LIGHT
     nearby=lighting(P);
   #endif
-  N=mat3(modelMatrix)*normal;
   lum=radiance*2.;
   atlasUV=uv;
   finish=surface;
@@ -53,6 +76,7 @@ void main() {
 }
 `
 const fragment = /* glsl */ `
+varying float linePower;
 varying vec3 P, N, lum;
 varying vec2 atlasUV;
 varying vec4 finish;
@@ -103,12 +127,13 @@ void main(){
     base*=1.-smoothstep(2.845,3.59,P.y)*.253;
     base*=.93+.14*grain.g;
   #endif
+  float voltage=mains*linePower;
   vec3 lit=light.rgb*2.63;
   float g=gloss*fresnel*fresnel;
   float top=.735+.241*n.y+.112*n.x;
   vec3 ambient=vec3(.139,.154,.117)+ghostSight*vec3(.084,.089,.063);
-  vec3 color=base*(ambient+lit*(.86+.173*n.z)*mains)*top;
-  color+=g*(.031+lit*.261)*mains;
+  vec3 color=base*(ambient+lit*(.86+.173*n.z)*voltage)*top;
+  color+=g*(.031+lit*.261)*voltage;
   // The beam is attached to the camera in visitor mode, to the other actor
   // in the security feed and in ghost mode.
   vec3 beam=P-beamOrigin;
@@ -136,7 +161,7 @@ void main(){
         vec3 reflected=texture2D(mirror,clamp(coord,.0,1.)).rgb;
         color+=reflected*(.038+.27*mask+.219*fresnel);
       }
-      color+=lit*(.035+mask*.106)*mains;
+      color+=lit*(.035+mask*.106)*voltage;
     }
   #endif
   #ifdef ACTOR
@@ -165,11 +190,13 @@ void main(){
   color*=mix(light.a,1.,smoothstep(.0,.51,P.y));
   vec3 hot=lum;
   #ifdef BUILDING
-    hot*=.06+.94*mains;
+    hot*=.06+.94*voltage;
+  #else
+    hot*=.13+.87*linePower;
   #endif
   color+=hot;
   float fog=1.-exp(-dist2*.00773);
-  vec3 mist=vec3(.089,.103,.078)+.061*lit*mains;
+  vec3 mist=vec3(.089,.103,.078)+.061*lit*voltage;
   color=mix(color,mist,fog);
   gl_FragColor=vec4(color,1.);
 }
@@ -185,6 +212,8 @@ export function worldMaterials(grime, economy = false) {
     mirror: { value: null },
     reflections: { value: 1 },
     mains: { value: 1 },
+    westPower: { value: new T.Vector3(1, 1, 1) },
+    eastPower: { value: new T.Vector3(1, 1, 1) },
     time: { value: 0 },
     exposure: { value: 1 },
     alarm: { value: 0 },
@@ -212,6 +241,11 @@ export function worldMaterials(grime, economy = false) {
     uniforms,
     prop: mat(),
     actor: mat({ ACTOR: 1 }),
+    person(joints) {
+      const m = mat({ ACTOR: 1, JOINTS: joints.length })
+      m.uniforms = { ...uniforms, joints: { value: joints } }
+      return m
+    },
     monster: mat({ MONSTER: 1 }),
     floor: mat({ FLOOR: 1 }),
     wall: mat({ BUILDING: 1 }),
@@ -224,7 +258,7 @@ export function worldMaterials(grime, economy = false) {
 const compose = /* glsl */ `
 varying vec2 screen;
 uniform sampler2D image, surveillance;
-uniform float time, interference, fear, ar, exposure, jump, reduced;
+uniform float time, interference, fear, ar, exposure, jump, reduced, phase;
 uniform vec2 feedSize;
 float hash(vec2 p){
   vec3 a=fract(p.xyx*.1031);
@@ -239,7 +273,19 @@ void main(){
   float offset=interference*(1.-.92*reduced);
   float band=hash(vec2(floor(uv.y*53.),floor(time*14.)));
   if(offset>.01)uv.x+=offset*step(.821,band)*(band-.937)*.141;
+  #ifdef PHASING
+    float ripple=sin(17.*length(q)-9.*time)*.066+band*.013;
+    uv+=q*phase*(ripple+r2*.58)*(.94-.74*reduced);
+    uv.x+=phase*.033*sin(uv.y*19.+time*5.)*(1.-.94*reduced);
+  #endif
   vec3 c=texture2D(image,uv).rgb;
+  #ifdef PHASING
+    vec3 echo=texture2D(image,uv+(q*.23-vec2(.087,.039))*phase).rgb;
+    vec3 negative=vec3(.79,.711,.537)*(1.-dot(echo,vec3(.25,.63,.12)));
+    float signal=(.29+.097*sin(uv.y*334.))*(1.-.61*reduced);
+    c=mix(c,echo*vec3(.77,.51,.39)+signal*negative,.64*phase);
+    c*=1.-phase*(.4+min(.5,r2*1.92));
+  #endif
   c=mix(c,vec3(dot(c,vec3(.273,.608,.119))),.151+fear*.17);
   c*=vec3(1.,1.005,.957)*exposure;
   c=(c-.124)*1.065+.124;
@@ -270,34 +316,46 @@ export function post() {
     feedSize: { value: new T.Vector2() },
     time: { value: 0 },
     interference: { value: 0 },
+    phase: { value: 0 },
     jump: { value: 0 },
     exposure: { value: 1 },
     fear: { value: 0 },
     ar: { value: 0 },
     reduced: { value: 0 },
   }
-  const scene = new T.Scene(), camera = new T.Camera()
-  const quad = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
+  const scene = new T.Scene(),
+    camera = new T.Camera()
+  // SwiftShader can evaluate both sides of a per-pixel branch. Keep the
+  // second sample and the distortion entirely out of ordinary frames.
+  const tape = (defines) =>
     new T.ShaderMaterial({
+      defines,
       uniforms,
       vertexShader: 'varying vec2 screen; void main(){screen=uv;gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader: compose,
       depthWrite: false,
       depthTest: false,
     })
-  )
+  const standard = tape({})
+  const phase = tape({ PHASING: 1 })
+  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), standard)
   quad.frustumCulled = false
   scene.add(quad)
   return {
     target: frame,
     uniforms,
+    preparePhase(renderer) {
+      quad.material = phase
+      renderer.compile(scene, camera)
+      quad.material = standard
+    },
     resize(w, h) {
       frame.setSize(w, h)
       const feed = Math.min(w * 0.25, h * 0.34)
       uniforms.feedSize.value.set(feed / w, (feed * 0.75) / h)
     },
     draw(renderer) {
+      quad.material = uniforms.phase.value > 0 ? phase : standard
       renderer.setRenderTarget(null)
       renderer.render(scene, camera)
     },

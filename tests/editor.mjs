@@ -9,16 +9,25 @@ const browser = await launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } })
   const errors = errorsOn(page)
-  await page.goto(url)
-  const click = selector => page.locator(selector).click()
-  const screenshot = name => page.screenshot({ path: '/tmp/house-edit-' + name + '.png' })
-  const saved = () => page.evaluate(k => JSON.parse(localStorage.getItem(k)), STORE)
+  await page.goto(url + '?seed=407')
+  const click = (selector) => page.locator(selector).click()
+  const screenshot = (name) => page.screenshot({ path: '/tmp/house-edit-' + name + '.png' })
+  const saved = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), STORE)
   const enter = async () => {
     await click('#play-editor')
     await page.waitForSelector('#plan')
     await page.mouse.move(2, 3)
     assert.equal(await page.locator('.edit-tabs .selected').count(), 1)
   }
+  await click('#prefs')
+  const together = page.locator('input[name=withFriends]')
+  assert.equal(await together.isChecked(), false)
+  await together.check()
+  await click('#dialog .primary')
+  await page.reload()
+  await click('#prefs')
+  assert.ok(await together.isChecked())
+  await page.keyboard.press('Escape')
   await enter()
   await screenshot('first')
   const b = await page.locator('#plan').boundingBox()
@@ -50,7 +59,20 @@ try {
   assert.ok(await page.isDisabled('#try'))
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z')
   assert.equal(await page.locator('#state-text').textContent(), '默认布局')
-  for (const kind of ['locker', 'doll', 'vent', 'tv', 'projector', 'strobe', 'scanner', 'altar', 'well', 'umbrella', 'desk', 'cart']) {
+  for (const kind of [
+    'locker',
+    'doll',
+    'vent',
+    'tv',
+    'projector',
+    'strobe',
+    'scanner',
+    'altar',
+    'well',
+    'umbrella',
+    'desk',
+    'cart',
+  ]) {
     await click('[data-kind="' + kind + '"]')
     await pick(2.94, 0.61)
     assert.equal(await page.isEnabled('#rotate'), true, kind)
@@ -87,6 +109,19 @@ try {
     await pick(x, z)
   await drag([4.18, 3.43], [3.4, 3.51])
   await page.mouse.click(...xy(31, 17), { button: 'right' })
+  await click('#crew')
+  await page.selectOption('#guest-count', '2')
+  await page.selectOption('#boss-ghost', 'crawler')
+  assert.ok(await page.isHidden('[data-spawn="1"]'))
+  await screenshot('crew')
+  await click('[data-spawn="0"]')
+  await pick(0, 10)
+  assert.match(await page.locator('#toast').textContent(), /游客/)
+  await pick(-0.8, 19.1)
+  await drag([-0.8, 19.1], [0, 16.93])
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+y')
+  assert.match(await page.locator('#crew-label').textContent(), /爬行鬼.*2 人/)
   await page.keyboard.press('Control+s')
   const data = await saved()
   console.log(data.waypoints)
@@ -94,6 +129,9 @@ try {
   assert.ok(Math.abs(data.waypoints[1].x - 3.4) < 0.15)
   assert.equal(data.props.length, 34)
   assert.ok(validLayout(data))
+  assert.equal(data.ghostType, 'crawler')
+  assert.equal(data.guestCount, 2)
+  assert.ok(Math.abs(data.spawns[0].x) < 0.11 && Math.abs(data.spawns[0].z - 16.93) < 0.11)
   await click('#larger')
   await click('#fit')
   await screenshot('draw')
@@ -105,6 +143,11 @@ try {
   assert.equal(await page.locator('#pin-count').textContent(), '12 个路点')
   await click('#load')
   assert.equal(await page.locator('#pin-count').textContent(), '5 个路点')
+  assert.match(await page.locator('#crew-label').textContent(), /爬行鬼.*2 人/)
+  await click('#crew')
+  assert.equal(await page.locator('#boss-ghost').inputValue(), 'crawler')
+  await click('#dialog .modal-actions button:first-child')
+  await page.keyboard.press('Control+z')
   await attachDriver(page)
   for (const role of ['visitor', 'ghost']) {
     await click('#try')
@@ -115,6 +158,22 @@ try {
     assert.equal(await page.evaluate(() => document.pointerLockElement?.id), 'world')
     assert.equal(await page.locator('#hud').getAttribute('class'), 'as-' + role)
     assert.deepEqual(await page.evaluate(() => session().layout), data)
+    assert.equal(await page.evaluate(() => __house.ghostType), 'crawler')
+    if (role === 'ghost') {
+      const visitors = await page.evaluate(() => __house.visitors)
+      assert.equal(visitors.length, 2)
+      assert.equal(visitors[1].z, data.spawns[0].z)
+    } else {
+      const { withFriends, visitors } = await page.evaluate(() => __house)
+      assert.ok(withFriends)
+      assert.deepEqual(
+        visitors.map((v) => v.name),
+        ['你', '阿宁']
+      )
+      await page.keyboard.press('r')
+      await page.waitForFunction(() => __house.cooldowns.call > 0 && __house.visitor.calling)
+      await screenshot('together')
+    }
     await page.keyboard.down('Tab')
     await page.waitForSelector('#route-board')
     await screenshot('test-' + role)
@@ -141,7 +200,7 @@ try {
         watch()
       })
       for (const d of [1, 19, 39, 60]) {
-        await page.waitForFunction(d => session()?.visitor.d >= d, d, { timeout: 28000 })
+        await page.waitForFunction((d) => session()?.visitor.d >= d, d, { timeout: 28000 })
         await page.keyboard.press('3')
       }
     }
@@ -161,7 +220,10 @@ try {
   // Run against the untouched V1 layout, including the original mirror
   // orientation, then verify that damaged storage falls back without writes.
   const v1 = await readFile(new URL('./fixtures/layout-v1.json', import.meta.url), 'utf8')
-  for (const [source, expected] of [[v1, JSON.parse(v1)], ['{broken', defaultLayout()]]) {
+  for (const [source, expected] of [
+    [v1, JSON.parse(v1)],
+    ['{broken', defaultLayout()],
+  ]) {
     await page.evaluate(([key, text]) => localStorage.setItem(key, text), [STORE, source])
     await page.reload()
     await enter()
@@ -175,7 +237,7 @@ try {
     assert.deepEqual(props, expected.props)
     await page.keyboard.press('Escape')
     await page.waitForSelector('#menu')
-    assert.equal(await page.evaluate(k => localStorage.getItem(k), STORE), source)
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), STORE), source)
   }
   console.log('Original V1 save and corrupt save fallback passed')
   assert.deepEqual(errors, [])

@@ -84,6 +84,7 @@ test('the local Web Audio clips have finite, audible PCM and muted play starts n
   assert.equal(effects.cache.size, 0)
   for (const name of [
     'step', 'barefoot', 'gate', 'creak', 'hum', 'heart', 'drop', 'rustle', 'whisper',
+    'knock', 'drips', 'hair', 'paper', 'slam', 'lock', 'rattle', 'call', 'release', 'phase',
     'emerge', 'attack', 'scream', 'gasp', 'scanner', 'strobe', 'projector', 'tv',
   ]) {
     const buffer = effects.sample(name)

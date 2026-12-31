@@ -7,6 +7,7 @@ export const defaults = {
   sensitivity: 1,
   shake: true,
   reduceFlash: false,
+  withFriends: false,
   quality: 'auto',
   sound: true,
 }
@@ -52,10 +53,10 @@ export function modal(title, html, actions, closed) {
     <button class="dismiss" aria-label="关闭">${icon('close', 22)}</button>
     <h2 id="modal-title"><i class="stamp"></i>${title}</h2>
     <div class="modal-body">${html}</div>
-    <div class="modal-actions">${actions.map(([title, fn, main]) => `<button class="btn ${main ? 'primary' : ''}">${title}</button>`).join('')}</div></div>`
+    <div class="modal-actions">${actions.map(([title, , main]) => `<button class="btn ${main ? 'primary' : ''}">${title}</button>`).join('')}</div></div>`
   panel.hidden = false
   panel.querySelector('.dismiss').onclick = () => closeDialog()
-  panel.onclick = e => {
+  panel.onclick = (e) => {
     if (e.target === panel) closeDialog()
   }
   panel.querySelectorAll('.modal-actions button').forEach((el, i) => {
@@ -70,26 +71,39 @@ export function modal(title, html, actions, closed) {
 const guides = [
   [
     '鬼怪',
-    '在藏身点等游客靠近，按空格跳出。游客从入口走到出口，这一场就结束了。',
+    '按 Z 切换跟踪的游客，决定向谁现身、发缚或启动附近的机关。用声音把人引开，趁心跳加快时出击。最后一人离场时结束。',
     [
-      ['移动、疾行', 'W', 'A', 'S', 'D', 'Shift'],
-      ['转动视角', '鼠标或方向键'],
-      ['藏入、安静离开或启动身旁机关', 'E'],
-      ['出击、跳出', '左键', '空格'],
-      ['移形到游客前方的藏身点', 'Q'],
-      ['镜中影、雪花电视、闪烁灯管、监控机', '1', '2', '3', '4'],
-      ['开关地面引导、按住查看地图', 'M', 'Tab'],
-      ['返回主菜单', 'Esc'],
+      ['游荡、疾行、转向', 'WASD', 'Shift', '鼠标 / 方向键'],
+      ['沿视线穿墙、穿门或疾移', 'X'],
+      ['贴墙 → 倒挂 → 落地', 'C'],
+      ['贴墙时上下爬、横移', 'W S', 'A D'],
+      ['近身出击、跳出或俯袭', '空格', '左键'],
+      ['发缚、纸人伪装或喉鸣加速', 'R'],
+      ['藏入、离开或启动身旁机关', 'E'],
+      ['移形到下一处藏身点', 'Q'],
+      ['镜中影、电视、灯管、监控', '1', '2', '3', '4'],
+      ['地面引导、按住看图、返回菜单', 'M', 'Tab', 'Esc'],
+      ['敲墙、低语、假脚步、湿发滴水', '5', '6', '7', '8'],
+      ['切换声音，用右键或 T 发声', 'B', '右键', 'T'],
+      ['身后留影，等人回头才显形', 'G'],
+      ['在手电光缘短暂现身', 'V'],
+      ['切换附近的附身目标', '滚轮', '[', ']'],
+      ['附身或回到本体', 'F'],
+      ['纸人、娃娃 · 移动、转头、纸响', 'WASD', '空格', 'E'],
+      ['推拉门 · 摔门、开门、锁门', '空格', 'E', 'R'],
+      ['灯 · 全房熄灯或亮灯、闪烁', '空格', 'E'],
+      ['电视放诅咒录像、镜子映出鬼影', '空格'],
     ],
   ],
   [
     '游客',
-    '沿地面箭头寻找出口。手电持续照向旧木柜、通风口或纸扎人，可以提前发现鬼影。',
+    '手电持续照向旧木柜、通风口或纸扎人，能提前发现鬼影。可在体验设置开启结伴探索，走散时按住 Tab 找同伴。到出口无需等人。',
     [
       ['移动、疾行', 'W', 'A', 'S', 'D', 'Shift'],
       ['转动视角', '鼠标或方向键'],
       ['开关手机手电', '左键', 'F'],
       ['聚光扫描', '按住右键'],
+      ['结伴时呼喊同伴', 'R'],
       ['开关地面引导', 'M'],
       ['查看地图', '按住 Tab'],
       ['在出口离场', 'E'],
@@ -98,7 +112,7 @@ const guides = [
   ],
   [
     '老板',
-    '选择道具后在图纸上点击放置。入口和出口固定，路线会自动绕过障碍，可添加路点指定途经位置。',
+    '点击「角色」选鬼和同行人数，给朋友指定起点。陈远从入口出发。路线绕开障碍，两种身份都可以试玩当前图纸。',
     [
       ['选择、放置、添加路点', '左键'],
       ['移动选中物体或路点', '拖动'],
@@ -107,6 +121,7 @@ const guides = [
       ['取消工具、移除路点', '右键'],
       ['撤销、重做', 'Ctrl + Z', 'Ctrl + Y'],
       ['缩放图纸、平移图纸', '滚轮', '中键拖动'],
+      ['保存布局', 'Ctrl + S'],
       ['返回主菜单', 'Esc'],
     ],
   ],
@@ -119,16 +134,22 @@ export function help(index = 0) {
     [['知道了', null, true]]
   )
   const buttons = [...$('dialog').querySelectorAll('.tabs button')]
-  const choose = i => {
+  const choose = (i) => {
     buttons.forEach((b, n) => b.classList.toggle('chosen', i === n))
     const [, text, rows] = guides[i]
+    $('dialog')
+      .querySelector('.modal')
+      .classList.toggle('field-guide', i === 0)
     $('guide').innerHTML =
       `<p class="note">${text}</p>` +
+      '<div class="tips">' +
       rows
         .map(
-          ([t, ...keys]) => `<div class="tip-line"><span>${t}</span><span>${keys.map(key).join('')}</span></div>`
+          ([t, ...keys]) =>
+            `<div class="tip-line"><span>${t}</span><span>${keys.map(key).join('')}</span></div>`
         )
-        .join('')
+        .join('') +
+      '</div>'
   }
   buttons.forEach((b, i) => (b.onclick = () => choose(i)))
   choose(index)
@@ -142,6 +163,7 @@ export function preferences(settings, onApply) {
     ['quality', '画面质量'],
     ['shake', '镜头晃动'],
     ['reduceFlash', '减弱闪烁'],
+    ['withFriends', '游客结伴探索'],
   ]
   const draw = () => {
     $('prefs-list').innerHTML = list
@@ -172,7 +194,7 @@ export function preferences(settings, onApply) {
   }
   modal(
     '体验设置',
-    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整画面清晰度。减弱闪烁会降低灯管闪烁和录像干扰强度。</aside>`,
+    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整清晰度。减弱闪烁会降低闪光和录像干扰。结伴探索时会有一到两位朋友跟随你。</aside>`,
     [
       [
         '恢复默认',
