@@ -77,8 +77,9 @@ try {
     )
   }
   let castShot = false
-  const enter = async (role, cast = 'longhair') => {
-    await click('#play-' + role)
+  const enter = async (role, cast = 'longhair', mode = null) => {
+    if (mode) await click('#mode-' + mode)
+    await click((mode ? '#join-' : '#play-') + role)
     if (role === 'ghost') {
       await wait('#ghost-longhair')
       assert.equal(await page.locator('.cast-card').count(), 3)
@@ -96,6 +97,7 @@ try {
     await page.waitForFunction(() => document.pointerLockElement?.id === 'world')
     await page.waitForTimeout(310)
     assert.equal(await page.locator('#hud').getAttribute('class'), 'as-' + role)
+    assert.equal(await page.locator('#hud').getAttribute('data-mode'), mode ?? 'classic')
   }
   const leave = async () => {
     await tap('Escape')
@@ -107,14 +109,21 @@ try {
   await wait('#play-ghost')
   assert.equal(await page.title(), '赛博鬼屋模拟器')
   assert.equal(await page.evaluate(() => '__house' in window), false)
+  for (const [rel, path] of [
+    ['icon', 'mark.svg'],
+    ['preload', 'art/cover.webp'],
+  ]) {
+    const link = await page.locator('link[rel=' + rel + ']').evaluate((el) => el.href)
+    assert.equal(link, new URL(path, site).href)
+  }
   await frame('menu')
   await tap('ArrowDown')
-  assert.equal(await page.locator('.role.selected').getAttribute('id'), 'play-visitor')
+  assert.equal(await page.locator('.role.selected').getAttribute('id'), 'mode-photo')
   await click('#help')
   await page.locator('.tabs button').first().click()
   await page.mouse.move(0, 0)
   await frame('help')
-  for (const [i, name] of ['鬼怪', '游客', '老板'].entries()) {
+  for (const [i, name] of ['鬼怪', '游客', '老板', '怨灵超度', '捉迷藏拍鬼', '捣蛋'].entries()) {
     await page.locator('.tabs button').nth(i).click()
     assert.equal(await page.locator('.tabs .chosen').textContent(), name)
     assert.ok((await page.locator('.tip-line').count()) >= 7)
@@ -240,11 +249,66 @@ try {
   assert.equal(await page.locator('.asset').count(), 12)
   await leave()
   assert.equal(models.size, 42)
+  // Production ignores all recording parameters. Access is through the
+  // public mode / identity picker even on a non-root build.
+  await page.goto(site + '?seed=407&step=30&duration=5', { waitUntil: 'networkidle' })
+  for (const [mode, cast] of [
+    ['ritual', 'longhair'],
+    ['photo', 'paper'],
+    ['mischief', 'crawler'],
+  ]) {
+    for (const role of ['visitor', 'ghost']) {
+      await enter(role, cast, mode)
+      assert.equal(await page.evaluate(() => '__house' in window), false)
+      assert.equal(await page.locator('#roster b').count(), role === 'visitor' ? 2 : 3)
+      const clock = await page.locator('#countdown').textContent()
+      if (mode === 'ritual') assert.equal(clock, '共愿')
+      else assert.match(clock, /^01:/)
+      await frame(mode + '-' + role)
+      if (mode === 'ritual' && role === 'ghost') {
+        // Finish a real, unshortened round in the compiled site too. Wait
+        // only for what the player sees. There is no debug state here.
+        for (const [room, knock, sign] of [
+          ['西廊', '5', '1'],
+          ['纸人房', '6', '4'],
+          ['录像室', '7', '2'],
+          ['回魂堂', '8', '3'],
+        ]) {
+          await page.waitForFunction(
+            (name) => document.getElementById('round-tip').textContent.includes(name),
+            room
+          )
+          await tap(knock)
+          await tap(sign)
+        }
+        await wait('#offering')
+        for (const [n, sign] of ['2', '1', '4', '3'].entries()) {
+          await page.waitForFunction(
+            (count) => document.querySelectorAll('#offering .offered').length === count,
+            n
+          )
+          await tap(sign)
+        }
+        await wait('#cinema')
+        await wait('#dialog .results')
+        assert.equal(await page.locator('#modal-title').textContent(), '全员胜利')
+        assert.equal(await page.locator('.reel-row').count(), 3)
+        assert.equal(await page.evaluate(() => '__house' in window), false)
+        await frame('ritual-complete')
+        await page.locator('.reel-row').first().click()
+        await page.waitForFunction(() => Number(document.getElementById('playhead').value) > 1)
+        await click('#dialog .modal-actions button:first-child')
+        await wait('#modes')
+        continue
+      }
+      await leave()
+    }
+  }
   assert.deepEqual(errors, [])
   console.log(
     'Built site passed, including all ' +
       models.size +
-      ' local models, both pointer locks, three ghosts, Chinese help, settings and screenshots.'
+      ' local models, classic play, all six party roles, Chinese help, settings and screenshots.'
   )
 } finally {
   await browser?.close()

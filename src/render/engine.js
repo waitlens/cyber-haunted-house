@@ -3,8 +3,10 @@ import { loadModels } from './models.js'
 import { grimeTexture } from './light.js'
 import { worldMaterials, post } from './materials.js'
 import { environment } from './environment.js'
-import { Characters } from './characters.js'
+import { Characters, lying } from './characters.js'
+import { Relics } from './relics.js'
 import { Recordings } from './recordings.js'
+import { Reel } from './reel.js'
 import { clamp, pointBlocked, onPlan } from '../level.js'
 
 export { loadModels }
@@ -57,7 +59,9 @@ export class Engine {
     this.env = environment(game.layout, game.route, this.mat, this.feeds)
     this.env.scene.add(this.camera)
     this.characters = new Characters(this.env.scene, this.camera, this.mat, game, this.post.target.texture)
+    this.relics = game.round?.items.length ? new Relics(this.env, game) : null
     this.sim = game
+    this.reel = new Reel(this)
     this.frame = 0
     this.lastMirror = -1
     this.slow = this.software
@@ -67,7 +71,11 @@ export class Engine {
     this.resize()
   }
   clear() {
+    this.reel?.dispose()
+    this.reel = null
     this.characters?.dispose()
+    this.relics?.dispose()
+    this.relics = null
     this.env?.dispose()
     this.feeds?.dispose()
     this.post.uniforms.surveillance.value = null
@@ -92,8 +100,11 @@ export class Engine {
     const { quality } = this.settings
     const ratio = window.innerWidth / window.innerHeight
     const cap =
-      { high: 1080, medium: 720, low: 378, auto: this.scaleDown ? 382 : this.slow ? 675 : 900 }[quality] ?? 720
-    const height = Math.round(Math.min(window.innerHeight * (devicePixelRatio || 1), cap, (cap * 1.95) / ratio))
+      { high: 1080, medium: 720, low: 378, auto: this.scaleDown ? 382 : this.slow ? 675 : 900 }[quality] ??
+      720
+    const height = Math.round(
+      Math.min(window.innerHeight * (devicePixelRatio || 1), cap, (cap * 1.95) / ratio)
+    )
     const width = Math.round(height * ratio)
     const id = [width, height].join('/')
     this.mat.uniforms.rasterHeight.value = height
@@ -125,12 +136,14 @@ export class Engine {
     // it. Never show a cutaway of the unmodelled outside of the building.
     const inWall = game.phase && (!onPlan(p) || pointBlocked(p, game.walkBlocks, 0.15))
     const lens = inWall ? (game.phase.elapsed * 2 < game.phase.duration ? game.phase.from : game.phase.to) : p
-    cam.position.set(lens.x, p.y + bob * shake, lens.z)
+    const down = lying(p)
+    cam.position.set(lens.x, p.y + bob * shake - down * 1.28, lens.z)
     cam.rotation.set(
       p.pitch + impact * Math.sin(t * 43) - 0.341 * crawl * shake * clamp(1 + p.pitch * 1.2, 0, 1),
       p.yaw + impact * Math.cos(t * 51),
-      (p.roll || 0) + shake * bob * 0.411 + impact * Math.sin(t * 41)
+      (p.roll || 0) + shake * (bob * 0.411 + down * 0.48) + impact * Math.sin(t * 41)
     )
+    const ceremony = this.relics?.update(game, cam)
     const fast = settings.quality === 'low' || this.scaleDown
     env.update(game)
     const inSight = env.cull(game, 17.3, fast, cam)
@@ -163,6 +176,11 @@ export class Engine {
       u.beamPower.value = game.lamp ? (game.focus ? 2.38 : 1.53) : 0
     }
     u.focus.value = game.focus ? 1 : 0
+    if (ceremony) {
+      u.beamOrigin.value.copy(cam.position)
+      cam.getWorldDirection(u.beamDir.value)
+      u.beamPower.value = 1.35
+    }
     u.exposure.value = postU.exposure.value = settings.brightness
     postU.fear.value = game.fear
     postU.jump.value = game.shock
@@ -171,7 +189,7 @@ export class Engine {
     postU.interference.value = Math.max(game.static, phase * 0.84)
     postU.ar.value = clamp(game.ar, 0, 1)
     postU.reduced.value = reduced ? 1 : 0
-    this.characters.update(game, cam, shake, fast, inSight)
+    this.characters.update(game, cam, shake, fast, inSight, ceremony)
     r.info.reset()
     if (this.feeds.update(r, game, env, this.characters, reduced, fast)) env.cull(game, 17.3, fast, cam)
     this.frame++
@@ -210,5 +228,6 @@ export class Engine {
       cam.layers.enable(3)
       r.autoClear = true
     }
+    this.reel.record()
   }
 }

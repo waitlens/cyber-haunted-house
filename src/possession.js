@@ -23,6 +23,7 @@ import {
   zones,
 } from './level.js'
 import { frighten, lure } from './guests.js'
+import { startle } from './modes/frights.js'
 
 export const hostNames = {
   puppet: '吊线娃娃',
@@ -254,7 +255,11 @@ export function useHost(s, code) {
   }
   const alert = (name, power, type) => {
     s.play(name, s.localSound(h))
-    if (!s.asGhost) s.fear = Math.min(1, s.fear + power)
+    if (s.round) {
+      s.round.attacks++
+      if (!s.asGhost && distance(s.player, h) < 6.8 && clearLine(s.player, h, fixed))
+        startle(s, s.player, h, power)
+    } else if (!s.asGhost) s.fear = Math.min(1, s.fear + power)
     for (const g of s.guests) {
       if (distance(g, h) < 6.8 && clearLine(g, h, fixed)) frighten(s, g, type, h, power)
     }
@@ -270,6 +275,7 @@ export function useHost(s, code) {
       const lock = code === 'KeyR'
       if (gate[lock ? 'lockCool' : 'slamCool']) return speak('门闩尚未复位')
       if (lock) {
+        if (s.round?.trick) s.round.trick.locks++
         gate.lock = 3.15
         gate.lockCool = 9
         gate.held = 0
@@ -291,7 +297,12 @@ export function useHost(s, code) {
     h.last = room.off ? '熄灯' : secondary ? '灯光闪烁' : '亮灯'
     s.play(secondary ? 'strobe' : 'click', s.localSound(h))
     if (!restore) {
-      if (!s.asGhost && roomIndex(s.player) === h.room) s.fear = Math.min(1, s.fear + 0.22)
+      if (s.round) s.round.attacks++
+      if (s.round?.trick && !secondary) s.round.trick.outages++
+      if (!s.asGhost && roomIndex(s.player) === h.room) {
+        if (s.round) startle(s, s.player, h, 0.32)
+        else s.fear = Math.min(1, s.fear + 0.22)
+      }
       for (const g of s.guests) {
         if (roomIndex(g) === h.room) frighten(s, g, secondary ? 'freeze' : 'run', h, 0.23)
       }
@@ -302,6 +313,7 @@ export function useHost(s, code) {
     h.last = secondary ? '纸响' : '猛然转头'
     h.turnHead = !secondary
     if (secondary) {
+      if (s.round) s.round.attacks++
       s.play('paper', s.localSound(h))
       lure(s, h, 0.21, 7, 'paper')
     } else alert('rustle', 0.32, 'scream')
@@ -343,12 +355,14 @@ export function updateFixtures(s, dt) {
       // the stairs at different times. A human visitor still has to use E.
       open =
         s.ending ||
-        (s.asGhost &&
+        (!s.round &&
+          s.asGhost &&
           s.guests.some((g) =>
             g.departing
               ? g.z > gate.z - 1
               : g.state !== 'leave' && s.route.length - g.d < 1.38 && distance(g, gate) < 2.61
           ))
+      if (s.round) open = s.round.result?.winner === 'visitor' && !!s.round.trick
     }
     // Never close a shutter through somebody's shoulders or through a
     // mobile host. An occupied threshold releases even a temporary lock.

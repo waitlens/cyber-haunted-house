@@ -27,7 +27,7 @@ import {
   TRAPS,
   turnToward,
 } from './level.js'
-import { plan } from './route.js'
+import { plan } from './navigation.js'
 
 import { ghosts, noises, seededRandom } from './cast.js'
 import { callFriends, createGuests, frighten, updateGuests, walkOut } from './guests.js'
@@ -35,14 +35,21 @@ import { direct, direction, hauntProp, stopRoaming } from './director.js'
 import { climb, look, move, phase } from './movement.js'
 import { cycleHost, findHosts, initFixtures, possess, updateFixtures, useHost } from './possession.js'
 import { haunting, manifest, noise, reveal, special } from './haunting.js'
+import { initRound, playEnding, roundAction, still, updateRound } from './modes/index.js'
+import { moment } from './modes/moments.js'
 export { reactions } from './guests.js'
 
 export class Session {
   constructor(mode, layout, onEvent = () => {}, options = {}) {
     this.mode = mode
     this.asGhost = mode === 'ghost'
+    this.gameMode = options.gameMode ?? 'classic'
+    this.round = null
+    this.highlights = []
+    this.momentId = 0
+    const party = this.gameMode !== 'classic'
     this.layout = layout
-    this.seed = options.seed ?? Math.floor(Math.random() * 4294967296)
+    this.seed = options.seed ?? 407
     this.random = seededRandom(this.seed)
     this.ghostType = options.ghostType ?? layout.ghostType ?? 'longhair'
     this.ghost = ghosts[this.ghostType]
@@ -50,7 +57,16 @@ export class Session {
     this.rollSign = 1
     this.wall = null
     this.phase = null
-    this.cooldowns = { phase: 0, special: 0, edge: 0, behind: 0, knock: 0, whisper: 0, footsteps: 0, drips: 0 }
+    this.cooldowns = {
+      phase: 0,
+      special: 0,
+      edge: 0,
+      behind: 0,
+      knock: 0,
+      whisper: 0,
+      footsteps: 0,
+      drips: 0,
+    }
     this.hair = null
     this.frenzy = 0
     this.disguised = false
@@ -94,8 +110,8 @@ export class Session {
       yaw: this.asGhost ? toYaw(pos, START) - 0.113 : toYaw(START, route.at(1.5)),
       pitch: -0.047,
     }
-    this.withFriends = !this.asGhost && !!options.withFriends
-    this.guests = this.asGhost || this.withFriends ? createGuests(this) : []
+    this.withFriends = !this.asGhost && (party || !!options.withFriends)
+    this.guests = this.asGhost || this.withFriends ? createGuests(this, party) : []
     this.visitor = this.asGhost ? this.guests[0] : { ...START, d: 0, state: 'walk' }
     this.heading = this.player.yaw + Math.PI
     this.tracked = null
@@ -143,7 +159,8 @@ export class Session {
     }
     this.footTime = 0
     this.pulseAt = 0
-    if (!this.asGhost) this.chooseHide()
+    if (party) initRound(this, this.gameMode, options)
+    else if (!this.asGhost) this.chooseHide()
     this.refresh()
   }
   play(name, value) {
@@ -194,11 +211,15 @@ export class Session {
     this.noticeType = type
   }
   look(dx, dy) {
-    if (this.finished || this.ending) return
+    if (this.finished || this.ending || still(this) || this.round?.phase === 'ceremony') return
     look(this, dx, dy)
   }
   action(code) {
     if (this.finished || this.ending) return
+    if (this.round) return roundAction(this, code)
+    this.standardAction(code)
+  }
+  standardAction(code) {
     if (code === 'KeyM') {
       this.guidance = !this.guidance
       this.notify(this.guidance ? '已显示地面引导' : '已隐藏地面引导', 1.1)
@@ -293,6 +314,7 @@ export class Session {
       return
     }
     obj.active = def.time
+    if (this.round) this.round.attacks++
     obj.cool = def.cooldown
     obj.alerted.clear()
     this.play(obj.kind, this.localSound(obj))
@@ -300,7 +322,7 @@ export class Session {
     if (obj.kind === 'strobe') this.rooms.find((r) => r.name === zone(obj)).flicker = def.time
     if (obj.kind === 'scanner') this.ar = def.time
     if (this.asGhost) this.notify('已启动 · ' + def.name, 1.3)
-    else this.fear = Math.min(1, this.fear + 0.149)
+    else if (!this.round) this.fear = Math.min(1, this.fear + 0.149)
   }
   lineOfSight(item, p) {
     if (!clearLine(item, p, this.sightBlocks, 0.02)) return false
@@ -413,6 +435,7 @@ export class Session {
         ? this.tracked
         : this.nearestGuest(p, true)
     this.strike = 0.78
+    if (this.round) this.round.attacks++
     this.cool = 2.71
     this.play('strike')
     if (this.ghostType !== 'longhair') this.play(this.ghost.sound)
@@ -426,12 +449,19 @@ export class Session {
     let hit,
       nearby = false
     for (const g of this.guests) {
-      if (distance(g, p) > (surprise ? 5.15 : 4.02) || !this.lineOfSight(p, g) || g.state === 'leave') continue
+      if (distance(g, p) > (surprise ? 5.15 : 4.02) || !this.lineOfSight(p, g) || g.state === 'leave')
+        continue
       nearby = true
       const type = surprise || g.fear > 0.31 || g.state === 'watch' ? 'scream' : 'freeze'
-      if (frighten(this, g, type, p, surprise ? 0.51 : 0.36) && (!hit || g === this.tracked)) hit = g
+      const power = this.round ? (surprise ? 0.88 : 0.69) : surprise ? 0.51 : 0.36
+      if (frighten(this, g, type, p, power) && (!hit || g === this.tracked || g.faint)) hit = g
     }
-    if (hit) this.notify(hit.name + (hit.state === 'scream' ? '吓得尖叫起来' : '僵住了'), 1.48, 'alert')
+    if (hit)
+      this.notify(
+        hit.name + (hit.faint ? '吓得躺平了' : hit.state === 'scream' ? '吓得尖叫起来' : '僵住了'),
+        1.48,
+        'alert'
+      )
     else this.notify(nearby ? '游客仍在惊慌中' : '游客还在远处，靠近后再出击', 1.36)
   }
 
@@ -539,6 +569,14 @@ export class Session {
       origin: item ? { x: item.x, z: item.z } : ahead(p, p.yaw + Math.PI, 3),
     }
     this.shock = hesitant ? 0.57 : 1
+    moment(
+      this,
+      p,
+      item ? propTypes[item.kind].name + '里冒出鬼影' : '走廊现身',
+      '差点没拿稳手机！',
+      'scare',
+      strength + 3
+    )
     this.static = hesitant ? 0.086 : 0.32
     this.fear = hesitant ? 0.59 : 0.87
     ai.reactTime = 2.47
@@ -648,7 +686,8 @@ export class Session {
         }
       }
       this.closeTrap = this.traps.find(
-        (t) => distance(t, p) < 2.81 && Math.abs(diffAngle(p.yaw, toYaw(p, t))) < 0.86 && this.lineOfSight(t, p)
+        (t) =>
+          distance(t, p) < 2.81 && Math.abs(diffAngle(p.yaw, toYaw(p, t))) < 0.86 && this.lineOfSight(t, p)
       )
     }
   }
@@ -662,6 +701,11 @@ export class Session {
   tick(dt) {
     if (this.finished) return
     this.time += dt
+    if (this.round && (this.ending || this.round.phase === 'ceremony')) {
+      playEnding(this, dt)
+      updateFixtures(this, dt)
+      return
+    }
     if (this.ending) {
       this.ending += dt
       if (!this.asGhost) {
@@ -676,7 +720,10 @@ export class Session {
         this.play('end')
       }
     }
-    move(this, dt)
+    if (still(this)) {
+      this.speed = 0
+      this.moving = false
+    } else move(this, dt)
     this.refresh()
     this.cool = decay(this.cool, dt)
     this.strike = decay(this.strike, dt)
@@ -684,7 +731,8 @@ export class Session {
     this.static = decay(this.static, dt * 1.55)
     this.flicker = decay(this.flicker, dt)
     this.ar = decay(this.ar, dt)
-    this.fear = decay(this.fear, dt * 0.105)
+    if (this.round) this.shock = decay(this.shock, dt * 1.6)
+    else this.fear = decay(this.fear, dt * 0.105)
     this.noticeLeft = decay(this.noticeLeft, dt)
     this.heart = mix(
       this.heart,
@@ -693,10 +741,13 @@ export class Session {
     )
     if (!this.ending) {
       haunting(this, dt)
-      if (!this.asGhost) this.updateHunter(dt)
-      if (this.guests.length) updateGuests(this, dt)
+      if (this.round) updateRound(this, dt)
+      else {
+        if (!this.asGhost) this.updateHunter(dt)
+        if (this.guests.length) updateGuests(this, dt)
+      }
     }
-    if (this.asGhost) walkOut(this, dt)
+    if (this.asGhost && !this.round) walkOut(this, dt)
     updateFixtures(this, dt)
     for (const t of this.props) {
       t.opening = decay(t.opening, dt)

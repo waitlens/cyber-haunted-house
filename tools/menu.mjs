@@ -14,11 +14,32 @@ try {
     [2560, 1080],
     [390, 844],
   ]
+  const checkPicker = async () => {
+    const hidden = await page.evaluate(() =>
+      [...document.querySelectorAll('#menu .chooser:not([hidden]) button')]
+        .filter((el) => {
+          const rect = el.getBoundingClientRect()
+          const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+          return !el.contains(top) || rect.left < -1 || rect.right > window.innerWidth + 1
+        })
+        .map((el) => el.id)
+    )
+    assert.deepEqual(hidden, [], 'Unreachable controls at width ' + page.viewportSize().width)
+  }
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(120)
+    await checkPicker()
     await page.screenshot({ path: `/tmp/menu-${width}.png` })
+    for (const mode of ['ritual', 'photo', 'mischief']) {
+      await page.click('#mode-' + mode)
+      await page.waitForSelector('#join-ghost')
+      await checkPicker()
+      if (mode === 'mischief') await page.screenshot({ path: `/tmp/join-${width}.png` })
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('#modes')
+    }
   }
   for (const [button, name] of [
     ['#play-ghost', 'cast'],

@@ -144,6 +144,33 @@ function clip(name) {
         rustle(t + 0.012, 0.403, 157, 0.074, 64, 0.008)
       }
       break
+    case 'tap':
+      knock(0, 1.69, 0.77)
+      rustle(0.01, 0.26, 153, 0.083, 64, 0.008)
+      break
+    case 'pat':
+      for (const t of [0, 0.145]) {
+        rustle(t, 0.088, 1243, 0.23, 963, 0.002)
+        knock(t, 0.81, 1.27)
+      }
+      break
+    case 'squeal':
+      // A tiny, sliding rubber squeak punctuates the human yelp.
+      voice(0, 0.48, 'cry', 0.82)
+      add(0.31, 0.44, (t, u) => 0.083 * sin(Math.PI * u) * sin(tau * t * (1075 - 312 * u + 14 * sin(t * 39))))
+      knock(0.69, 0.89, 0.69)
+      break
+    case 'shutter':
+      knock(0, 0.82, 2.85)
+      rustle(0.024, 0.092, 4821, 0.24, 2180, 0.001)
+      knock(0.121, 0.98, 2.1)
+      rustle(0.155, 0.32, 1120, 0.082, 340)
+      break
+    case 'ignite':
+      rustle(0, 0.23, 4309, 0.12, 1361, 0.01)
+      rustle(0.19, 1.65, 492, 0.13, 457, 0.36)
+      for (let i = 0; i < 20; i++) knock(0.54 + 1.32 * random(), 0.045, 1.8)
+      break
     case 'slam':
       rustle(0, 0.18, 461, 0.24, 251, 0.138)
       knock(0.119, 1.55, 0.62)
@@ -310,7 +337,11 @@ export class Effects {
   }
   apply() {
     if (this.ctx)
-      this.out.gain.setTargetAtTime(this.settings.sound ? this.settings.volume : 0, this.ctx.currentTime, 0.018)
+      this.out.gain.setTargetAtTime(
+        this.settings.sound ? this.settings.volume : 0,
+        this.ctx.currentTime,
+        0.018
+      )
   }
   sample(name, period = 0) {
     // Reuse the silence-padded loops between sessions as well as the one-shots.

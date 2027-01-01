@@ -1,4 +1,5 @@
 import { $, key, updateAudio, toast } from './ui.js'
+import { modes } from './modes/catalog.js'
 import { icon } from './icons.js'
 const STORE = 'cyber-haunted-house.settings'
 export const defaults = {
@@ -126,20 +127,80 @@ const guides = [
     ],
   ],
 ]
+const common = [
+  ['移动、疾行、转向', 'WASD', 'Shift', '鼠标 / 方向键'],
+  ['地图、地面引导、返回主菜单', '按住 Tab', 'M', 'Esc'],
+  ['游客 · 手电、聚光、呼喊同伴', 'F', '按住右键', 'R'],
+  ['鬼怪 · 穿墙、上墙、跟踪游客', 'X', 'C', 'Z'],
+  ['鬼怪 · 切换物件、附身或离开', '滚轮', 'F'],
+]
+const scared = [
+  ['游客 · 拍醒近处吓晕的同伴', 'E'],
+  ['鬼怪 · 吓人或从藏身处跳出', '空格', '左键'],
+  ['鬼怪 · 藏身、移形、专属本领', 'E', 'Q', 'R'],
+  ['鬼怪 · 身后留影、光缘现身', 'G', 'V'],
+  ['鬼怪 · 机关、声音（含假脚步）', '1–4', '5–8'],
+]
+guides.push(
+  [
+    '怨灵超度',
+    modes.ritual.rules,
+    [
+      ['游客 · 靠近拾取，供桌前摆放', 'E'],
+      ['游客 · 按家书顺序供上遗物、点灯', '1–4'],
+      ['鬼怪 · 敲一至四响，依次指向', '5–8'],
+      ['西廊、纸人房、录像室、回魂堂', '5', '6', '7', '8'],
+      ['鬼怪 · 镜中信、电视合照、归灯、红线', '1', '2', '3', '4'],
+      ['鬼怪 · 跟到游客身边看进度', 'R'],
+      ['附身后 · 用对应物件示意或开门', '空格'],
+      ...common,
+    ],
+  ],
+  [
+    '捉迷藏拍鬼',
+    modes.photo.rules + ' 藏太久会露馅，记得挪窝。',
+    [
+      ['游客 · 照向响动，瞄准鬼影拍照', '左键', '空格'],
+      ['游客 · 聚光找出藏身处', '按住右键'],
+      ['鬼怪 · 藏在木柜、通风口或纸人里', 'E'],
+      ...scared,
+      ...common,
+    ],
+  ],
+  [
+    '捣蛋',
+    modes.mischief.rules,
+    [
+      ['游客 · 拾取或在东廊开门', 'E'],
+      ['鬼怪 · 偷取，再按藏到脚下', 'H'],
+      ['鬼怪 · 假脚步引开游客', '7'],
+      ['附身房灯 · 熄灯或亮灯', '空格'],
+      ['附身推拉门 · 落锁、开门', 'R', 'E'],
+      ...scared,
+      ...common,
+    ],
+  ]
+)
 export function help(index = 0) {
   modal(
     '操作说明',
     `<div class="tabs">${guides.map(([t]) => `<button>${t}</button>`).join('')}</div><div id="guide"></div>
-    <aside>本体验含突然出现的鬼影、闪光和音效。可在「体验设置」中减弱闪烁或关闭晃动。</aside>`,
+    <aside id="help-note"></aside>`,
     [['知道了', null, true]]
   )
   const buttons = [...$('dialog').querySelectorAll('.tabs button')]
   const choose = (i) => {
     buttons.forEach((b, n) => b.classList.toggle('chosen', i === n))
     const [, text, rows] = guides[i]
-    $('dialog')
-      .querySelector('.modal')
-      .classList.toggle('field-guide', i === 0)
+    const panel = $('dialog').querySelector('.modal')
+    panel.classList.toggle('field-guide', i === 0 || i >= 3)
+    panel.style.setProperty('--guide-rows', String(Math.ceil(rows.length / 2)))
+    $('help-note').textContent =
+      i > 3
+        ? '没有淘汰。吓晕后最多躺 5 秒，队友靠近可以拍醒。更多附身与技能操作见「鬼怪」。'
+        : i === 3
+          ? '鬼不能说话。先按 5 至 8 选房间，再按 1 至 4 提示物件。发错可以重发，到了供桌只需提示顺序。'
+          : '经典玩法含突然出现的鬼影、闪光和音效。可在「体验设置」中减弱闪烁或关闭晃动。'
     $('guide').innerHTML =
       `<p class="note">${text}</p>` +
       '<div class="tips">' +
@@ -163,7 +224,7 @@ export function preferences(settings, onApply) {
     ['quality', '画面质量'],
     ['shake', '镜头晃动'],
     ['reduceFlash', '减弱闪烁'],
-    ['withFriends', '游客结伴探索'],
+    ['withFriends', '经典游客结伴探索'],
   ]
   const draw = () => {
     $('prefs-list').innerHTML = list
@@ -194,7 +255,7 @@ export function preferences(settings, onApply) {
   }
   modal(
     '体验设置',
-    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整清晰度。减弱闪烁会降低闪光和录像干扰。结伴探索时会有一到两位朋友跟随你。</aside>`,
+    `<div id="prefs-list"></div><aside>自动调节会根据运行速度调整清晰度。减弱闪烁会降低闪光和录像干扰。经典结伴探索有一到两位朋友。三种新玩法总有 AI 同伴。</aside>`,
     [
       [
         '恢复默认',

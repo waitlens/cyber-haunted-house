@@ -2,49 +2,14 @@
 // a failure at seed 143 run node tests/navigation.mjs 1 143.
 import assert from 'node:assert/strict'
 import { ghosts, seededRandom } from '../src/cast.js'
-import { canPlace, defaultLayout, distance, onPlan, pointBlocked, propTypes, tiles } from '../src/level.js'
-import { plan, validLayout } from '../src/route.js'
+import { distance, onPlan, pointBlocked } from '../src/level.js'
+import { crowdedLayout } from './layout-case.mjs'
 import { Session } from '../src/simulation.js'
 
 const count = Number(process.argv[2] ?? 100)
 const start = Number(process.argv[3] ?? 0)
 const regroup = process.argv[4] === 'friends'
 assert.ok(Number.isSafeInteger(count) && count > 0 && Number.isSafeInteger(start))
-
-function setup(seed, random, pick) {
-  function position() {
-    const tile = pick(tiles)
-    return { x: tile.x + 4 * random() - 2, z: tile.z + 4 * random() - 2 }
-  }
-  const layout = defaultLayout()
-  if (seed % 2) layout.props = []
-  if (seed % 3) layout.waypoints = []
-  for (let i = 0; i < 65 && layout.props.length < 72; i++) {
-    const item = {
-      ...position(),
-      kind: pick(Object.keys(propTypes)),
-      turn: Math.floor(random() * 4),
-      id: 100 + i,
-    }
-    if (canPlace(item, layout)) layout.props.push(item)
-  }
-  while (!plan(layout).route) layout.props.pop()
-  // Some routes intentionally cross themselves and double back through
-  // already visited rooms, just as hand-drawn routes can.
-  if (seed % 11 === 0) {
-    const { route } = plan(layout)
-    const loops = [0.33, 0.17, 0.48].map((u) => route.at(route.length * u))
-    if (validLayout({ ...layout, waypoints: loops })) layout.waypoints = loops
-  }
-  if (seed % 5 === 4) {
-    for (let i = 0; i < 25 && !layout.spawns; i++) {
-      layout.spawns = [position()]
-      if (!validLayout(layout)) delete layout.spawns
-    }
-  }
-  assert.ok(validLayout(layout), 'Invalid test layout ' + seed)
-  return layout
-}
 
 const actions = [
   'Digit4',
@@ -71,7 +36,7 @@ let longest = 0,
 for (let seed = start; seed < start + count; seed++) {
   const random = seededRandom(seed)
   const pick = (a) => a[Math.floor(random() * a.length)]
-  const layout = setup(seed, random, pick)
+  const layout = crowdedLayout(seed, random)
   const s = new Session(regroup ? 'visitor' : 'ghost', layout, undefined, {
     seed,
     withFriends: regroup,
@@ -87,7 +52,8 @@ for (let seed = start; seed < start + count; seed++) {
     } else if (seed % 2 && i % 108 === 0) s.action(pick(actions))
     // Apply simultaneous locks to every interior door, including doors
     // held open by a guest in the threshold.
-    if (!regroup && seed % 7 === 2 && i % 400 === 220) for (const g of s.gateTimers.slice(1, -1)) g.lock = 3.12
+    if (!regroup && seed % 7 === 2 && i % 400 === 220)
+      for (const g of s.gateTimers.slice(1, -1)) g.lock = 3.12
     s.tick(1 / 30)
     if (!s.hidden && !s.phase)
       assert.ok(

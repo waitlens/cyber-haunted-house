@@ -10,6 +10,7 @@ import {
   onPlan,
   point,
   pointBlocked,
+  propTypes,
   turnToward,
   doorways,
   fixed,
@@ -17,7 +18,9 @@ import {
   roomIndex,
 } from './level.js'
 import { friends } from './cast.js'
-import { guestStarts, clearance } from './route.js'
+import { guestStarts, clearance } from './navigation.js'
+import { divert, startle } from './modes/frights.js'
+import { moment } from './modes/moments.js'
 
 export const reactions = {
   wait: '入场观察',
@@ -34,13 +37,23 @@ export const reactions = {
   hide: '躲藏中',
   call: '呼喊同伴',
   regroup: '追赶同伴',
+  seek: '寻找中',
+  join: '赶来集合',
+  exit: '前往出口',
+  aim: '正在对焦',
+  aid: '去拍醒同伴',
+  faint: '吓晕了',
+  inspect: '仔细查看',
+  listen: '听暗号',
+  point: '发现遗物',
 }
 export const fearText = (g) =>
   g.fear > 0.76 ? '惊恐' : g.fear > 0.48 ? '害怕' : g.fear > 0.18 ? '紧张' : '平静'
 export const running = (g) => ['run', 'retreat', 'regroup', 'cover'].includes(g.state)
 
-export function createGuests(s) {
-  const starts = guestStarts(s.layout, s.nav, s.route)
+export function createGuests(s, partyMode = false) {
+  const layout = partyMode ? { ...s.layout, guestCount: 3 } : s.layout
+  const starts = guestStarts(layout, s.nav, s.route)
   const party = starts.map((p, i) => {
     const near = s.route.nearest(p)
     const d = near.d > 3 ? near.d : 0
@@ -184,6 +197,7 @@ function flee(s, g) {
 }
 
 export function frighten(s, g, type, source, amount = 0.34) {
+  if (s.round) return startle(s, g, source, amount)
   if (s.ending || g.state === 'leave') return false
   const prior = g.fear
   g.fear = clamp(g.fear + amount * g.role.sensitivity, 0, 1)
@@ -197,11 +211,23 @@ export function frighten(s, g, type, source, amount = 0.34) {
   state(g, type, duration)
   g.reactionTime = duration
   if (type === 'scream' || type === 'run') s.play('scream', s.localSound(g))
+  if (type === 'scream' || type === 'freeze' || type === 'run') {
+    const reason = source.name ?? propTypes[source.kind]?.name ?? '近身现形'
+    moment(
+      s,
+      g,
+      reason,
+      type === 'scream' ? '刚才是谁在尖叫？' : '我的腿怎么不听使唤了！',
+      'scare',
+      prior + (type === 'scream' ? 4 : 2)
+    )
+  }
   if (type === 'freeze') s.play('gasp', s.localSound(g))
   return true
 }
 
 export function lure(s, source, power, radius, type) {
+  if (s.round) return divert(s, source, power, radius, type)
   if (!s.asGhost) s.fear = Math.min(1, s.fear + power)
   let investigated = false
   const candidates = s.guests
@@ -298,7 +324,7 @@ export function walkOut(s, dt) {
   }
 }
 
-function steer(s, g, target, speed, dt) {
+export function steer(s, g, target, speed, dt) {
   const d = distance(g, target)
   if (d < 0.00001) return true
   const dx = (target.x - g.x) / d,
@@ -348,8 +374,12 @@ function steer(s, g, target, speed, dt) {
   const offset = clamp(across, -1.23, 1.23) * clamp((d - 0.05) * 2.45, 0, 1)
   // A proposed local detour must have clearance AND retain a clear
   // segment back to the next portal. It cannot push a guest into a corner.
-  const tryBias = Math.abs(offset) > 0.008 ? [offset, 0] : [0]
-  if (neighbor && d > 0.216) {
+  // Two stationary friends can leave just enough room for alternating
+  // sidesteps but no forward progress. Finish yielding after the grace
+  // period, then follow the checked path directly until the crowd clears.
+  const squeezing = s.round && g.yielding >= 1.92
+  const tryBias = !squeezing && Math.abs(offset) > 0.008 ? [offset, 0] : [0]
+  if (!squeezing && neighbor && d > 0.216) {
     const side = Math.sign(offset || across || 1)
     tryBias.push(side * 1.93, -side * 1.93)
     if (g.yielding > 0.13 && g.yielding < 0.94 && d > 0.32) tryBias.push(side * 6.8, -side * 6.8)
@@ -384,7 +414,7 @@ function steer(s, g, target, speed, dt) {
     }
     g.stall = 0
     if (!neighbor) g.yielding = 0
-    else if (Math.abs(bias) > 5) g.yielding += dt
+    else if (Math.abs(bias) > 5 || (s.round && g.yielding >= 1.42)) g.yielding += dt
     else if (g.yielding < 1.42) g.yielding = Math.max(0, g.yielding - dt)
     return distance(g, target) < 0.00001
   }
@@ -404,8 +434,9 @@ function steer(s, g, target, speed, dt) {
 // In a bottleneck two people can both yield, then resume at the same
 // instant. Step shoulder-to-shoulder wherever the floor still has room.
 // Prefer lateral displacement to avoid pushing either off their route.
-function separate(s, dt) {
+export function separate(s, dt) {
   function sidestep(g, x, z) {
+    if (g.faint) return false
     const q = { x: g.x + x, z: g.z + z }
     if (
       pointBlocked(q, s.panels, PLAYER_RADIUS + 0.001) ||
@@ -413,7 +444,9 @@ function separate(s, dt) {
       (g.path.length && !clearLine(q, g.path[0], s.nav.blocks, clearance))
     )
       return false
-    if (s.guests.some((o) => o !== g && o.state !== 'leave' && distance(q, o) < Math.min(0.53, distance(g, o))))
+    if (
+      s.guests.some((o) => o !== g && o.state !== 'leave' && distance(q, o) < Math.min(0.53, distance(g, o)))
+    )
       return false
     Object.assign(g, q)
     return true
@@ -594,7 +627,13 @@ export function updateGuests(s, dt) {
       g.follow = s.time + 0.22
       if (s.withFriends) trackLeader(s, g)
       else companions(s, g)
-      if (s.time > g.curiousAt && g.state === 'walk' && !g.steady && !g.separated && s.route.length - g.d > 5) {
+      if (
+        s.time > g.curiousAt &&
+        g.state === 'walk' &&
+        !g.steady &&
+        !g.separated &&
+        s.route.length - g.d > 5
+      ) {
         g.curiousAt = s.time + 18 + s.random() * 15
         const props = s.props.filter((p) => distance(p, g) < 3.6 && clearLine(p, g, s.sightBlocks))
         const prop = props[Math.floor(s.random() * props.length)]

@@ -44,20 +44,32 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, locale: 'zh-CN' })
   const errors = errorsOn(page)
   await page.goto(url + '?seed=407')
-  for (const [label, mode, actions] of [
+  const classic = [
     ['Ghost walking', 'ghost', []],
     ['Ghost using skills', 'ghost', ['KeyR', 'KeyV', 'Digit5', 'KeyG', 'Space']],
     ['Visitor with friends', 'visitor', ['KeyR', 'KeyF', 'KeyF']],
-  ]) {
-    if (mode === 'visitor') {
+  ]
+  const party = [
+    ['Ritual visitor', 'visitor', ['KeyR', 'KeyE', 'KeyE'], 'ritual'],
+    ['Ritual ghost', 'ghost', ['Digit5', 'Digit1', 'KeyR', 'Digit6', 'Digit4'], 'ritual'],
+    ['Photo visitor', 'visitor', ['KeyR', 'Space', 'Space', 'Space'], 'photo'],
+    ['Photo ghost', 'ghost', ['KeyE', 'Space', 'Digit7', 'KeyQ'], 'photo'],
+    ['Mischief visitor', 'visitor', ['KeyR', 'KeyE', 'KeyE'], 'mischief'],
+    ['Mischief ghost', 'ghost', ['KeyH', 'KeyQ', 'KeyH', 'Space', 'Digit7'], 'mischief'],
+  ]
+  const cases = process.argv.includes('--party') ? party : classic
+  for (const [label, mode, actions, game] of cases) {
+    if (game) await page.click('#mode-' + game)
+    else if (mode === 'visitor') {
       await page.click('#prefs')
       await page.check('[name=withFriends]')
       await page.click('#dialog .primary')
     }
-    await page.click('#play-' + mode)
+    await page.click((game ? '#join-' : '#play-') + mode)
     if (mode === 'ghost') await page.click('#ghost-longhair')
     await page.waitForFunction(() => window.__house?.view === 'playing' && window.__house.time > 0.86)
     assert.equal(await page.evaluate(() => window.__house.visitors.length), 3)
+    assert.equal(await page.evaluate(() => window.__house.gameMode), game ?? 'classic')
     const stats = await page.evaluate(pace, actions)
     assert.ok(stats.frames > 0)
     console.log(label, stats)

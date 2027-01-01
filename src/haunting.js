@@ -14,6 +14,7 @@ import {
 } from './level.js'
 import { noises } from './cast.js'
 import { frighten, lure } from './guests.js'
+import { startle } from './modes/frights.js'
 
 function wallSource(s, p) {
   let best,
@@ -38,6 +39,8 @@ export function noise(s, index, origin = s.player) {
   if (s.cooldowns[sound.id]) return s.notify('等回声散去', 0.95)
   s.soundIndex = index
   s.cooldowns[sound.id] = sound.cooldown
+  if (s.round) s.round.attacks++
+  if (s.round?.trick && sound.id === 'footsteps') s.round.trick.lures++
   const p = sound.id === 'knock' ? wallSource(s, origin) : point(origin)
   let last = p
   if (sound.id === 'footsteps') {
@@ -107,7 +110,7 @@ export function manifest(s, behind) {
   let g, origin, spot
   const candidates = s.asGhost
     ? (s.tracked ? [s.tracked] : s.guests)
-        .filter((g) => g.state !== 'leave' && distance(s.player, g) < 13)
+        .filter((g) => !g.faint && g.state !== 'leave' && distance(s.player, g) < 13)
         .sort((a, b) => distance(s.player, a) - distance(s.player, b))
     : [s.player]
   if (!candidates.length) {
@@ -138,11 +141,13 @@ export function manifest(s, behind) {
     angle: facing(spot, g),
   }
   s.cooldowns[kind] = behind ? 8 : 6
+  if (s.round) s.round.attacks++
   if (behind) {
     s.play('whisper', s.localSound(spot))
     if (s.asGhost) {
       g.look = facing(g, spot)
       g.state = 'turn'
+      if (s.round) g.flinch = 0.53
       g.path = []
       g.timer = 2
       s.notify(g.name + '身后 · 等待回头', 1.46)
@@ -157,7 +162,7 @@ function project(s, dt) {
   const a = s.apparition
   a.age += dt
   const g = s.asGhost ? s.guests[a.guest - 1] : s.player
-  if (g.state === 'leave' || (!s.asGhost && s.ambush) || a.age > a.life) {
+  if (g.faint || g.state === 'leave' || (!s.asGhost && s.ambush) || a.age > a.life) {
     s.apparition = null
     return
   }
@@ -186,7 +191,10 @@ function project(s, dt) {
     a.seen = true
     a.life = Math.min(a.life, a.age + (behind ? 1.29 : 0.94))
     const strength = behind ? 0.4 : 0.27
-    if (s.asGhost) {
+    if (s.round) {
+      startle(s, g, a, behind ? 0.51 : 0.4)
+      s.notify(g.name + (behind ? '真的回头了！' : '看见了光边的影子'), 1.31)
+    } else if (s.asGhost) {
       g.fear = Math.min(1, g.fear + strength * g.role.sensitivity)
       g.look = behind ? facing(g, a) : eye.angle
       g.path = []
@@ -220,9 +228,11 @@ export function special(s) {
       return s.notify('发梢够不着，靠近看得见的游客')
     if (g.immune || g.steady) return s.notify(g.name + '还在惊慌中，按 Z 切换游客')
     s.hair = { id: g.id, left: 1.72, from: point(p) }
-    g.fear = clamp(g.fear + 0.32, 0, 1)
+    if (s.round) startle(s, g, p, 0.36, 'hair')
+    else g.fear = clamp(g.fear + 0.32, 0, 1)
     // A snare primes a jump. Unlike a full fright it does not grant immunity.
-    g.state = 'freeze'
+    g.state = g.faint ? 'faint' : 'freeze'
+    if (s.round && !g.faint) g.flinch = 1.2
     g.path = []
     g.timer = g.reactionTime = 1.69
     g.look = facing(g, p)
@@ -231,6 +241,7 @@ export function special(s) {
     s.notify('发缚 · ' + g.name + '被湿发缠住', 1.48, 'alert')
   }
   s.cooldowns.special = s.ghost.cooldown
+  if (s.round && s.ghostType !== 'paper') s.round.attacks++
   s.play(s.ghost.sound)
 }
 
@@ -248,6 +259,7 @@ export function haunting(s, dt) {
   if (s.apparition) project(s, dt)
   if (s.soundSource && (s.soundSource.left -= dt) <= 0) s.soundSource = null
   while (s.echoes[0]?.at <= s.time) s.play('step', s.localSound(s.echoes.shift().source))
+  if (s.round) return
   if (!s.asGhost || s.hidden || s.phase || s.possession || s.strike) return
   // A stationary paper performer passes as set dressing. A moving figure
   // attracts attention only inside the phone beam or at very short range.

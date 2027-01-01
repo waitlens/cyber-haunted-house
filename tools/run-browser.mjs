@@ -11,6 +11,7 @@ try {
   process.env.GAME_URL = server.resolvedUrls.local[0]
   process.argv.splice(2, 1)
   if (['audio', 'all'].includes(suite)) await import('../tests/audio.mjs')
+  if (['party', 'all'].includes(suite)) await import('../tests/party.mjs')
   if (['haunt', 'all'].includes(suite)) await import('../tests/haunting.mjs')
   if (['editor', 'all'].includes(suite)) await import('../tests/editor.mjs')
   if (['play', 'all'].includes(suite)) await import('../tests/playthrough.mjs')

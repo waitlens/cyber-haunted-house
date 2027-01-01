@@ -17,6 +17,7 @@ import {
   diffAngle,
   clamp,
 } from '../level.js'
+import { Route } from '../navigation.js'
 import { dust, haze } from './atmosphere.js'
 import { model } from './models.js'
 import { sightTest } from './visibility.js'
@@ -227,6 +228,7 @@ export function environment(layout, route, mat, feeds) {
     marks.push({ d, point, obj })
   }
   const glint = placard(scene, eyes(), 0.37, 0.095, 0, 0, 0)
+  let lastPath, directions
   maps.add(glint.material.map)
   disposables.add(glint.material)
   function update(sim) {
@@ -294,6 +296,23 @@ export function environment(layout, route, mat, feeds) {
       }
       if (item.kind === 'projector')
         p.joints.halo.rotation.x = 0.045 + (item.active ? 0.02 * Math.cos(t * 4) : 0)
+    }
+    if (sim.round) {
+      const path = sim.round.guidance?.path
+      if (lastPath !== path) {
+        directions = path && new Route(path, [])
+        lastPath = path
+      }
+      for (const { d, obj } of marks) {
+        obj.visible = !!(sim.guidance && directions && d < Math.min(10, directions.length - 0.23))
+        if (!obj.visible) continue
+        const p = directions.at(d),
+          next = directions.at(d + 0.35)
+        obj.position.set(p.x, 0.009, p.z)
+        obj.rotation.y = facing(next, p)
+        obj.material.opacity = 0.79
+      }
+      return
     }
     for (const { d, point, obj } of marks) {
       obj.visible = sim.guidance && d > sim.progress - 0.864 && distance(sim.player, point) < 11

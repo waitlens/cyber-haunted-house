@@ -227,15 +227,22 @@ export function drawPlan(g, view, layout, route, opts = {}) {
   }
   if (opts.player) {
     const p = opts.player
+    for (const item of opts.markers ?? []) {
+      circle(g, item.x, item.z, 0.83, '#f2dabd', '#942d1c', pix * 3)
+      g.fillStyle = '#84291d'
+      g.font = 'bold .88px ' + font
+      g.fillText(item.label, item.x, item.z)
+    }
     if (opts.origin) circle(g, opts.origin.x, opts.origin.z, 0.45, null, '#92261e', 3 * pix)
     if (opts.sound) circle(g, opts.sound.x, opts.sound.z, 0.62, '#8b39252a', '#752819', 2 * pix)
     for (const v of opts.guests ?? []) {
       if (v.state === 'leave') continue
       if (opts.tracked === v) circle(g, v.x, v.z, 0.64, null, '#812017', 3 * pix)
       circle(g, v.x, v.z, 0.45, v.role.color, '#fff6df', 2 * pix)
+      if (v.faint) circle(g, v.x, v.z, 0.68, null, '#912919', 3 * pix)
       g.font = 'bold ' + Math.max(0.51, 13 * pix) + 'px ' + font
       g.fillStyle = '#fff6df'
-      g.fillText(v.name.at(-1), v.x, v.z)
+      g.fillText(v.faint ? '晕' : v.name.at(-1), v.x, v.z)
     }
     g.translate(p.x, p.z)
     g.rotate(-p.yaw)

@@ -1,6 +1,8 @@
 import { icon } from './icons.js'
 import { key } from './ui.js'
-import { TRAPS, propTypes } from './level.js'
+import { TRAPS, propTypes, zones } from './level.js'
+import { knocks, signs } from './modes/ritual.js'
+import { stolen } from './modes/mischief.js'
 import { noises } from './cast.js'
 import { fearText, reactions } from './guests.js'
 
@@ -47,7 +49,9 @@ function hostSkills(s, h) {
       release
     )
   }
-  return skill('空格', h.kind, h.kind === 'tv' ? '诅咒录像' : '镜中现身', h.prop.cool, h.prop.active) + release
+  return (
+    skill('空格', h.kind, h.kind === 'tv' ? '诅咒录像' : '镜中现身', h.prop.cool, h.prop.active) + release
+  )
 }
 
 function instruction(s, h) {
@@ -113,9 +117,11 @@ export function roster(s) {
       .map((g) => {
         const gone = g.state === 'leave'
         const state = gone ? 'gone' : g.fear > 0.48 ? 'alarmed' : ''
+        const holding = s.round?.items.filter((item) => item.holder === g.id).length
         return `<div class="${state}${g === s.tracked ? ' tracked' : ''}"><i style="background:${g.role.color}"></i>
-      <b>${g.name}</b><span>${gone ? '离场' : (g.separated ? '走散 · ' : '') + (g.fooled ? '当作道具' : reactions[g.state])}</span>
-      ${gone || !s.asGhost ? '' : `<span>${fearText(g)}</span><small>${icon('pulse', 15)} <time></time></small>`}</div>`
+      <b>${g.name}</b><span>${gone ? '离场' : (g.separated ? '走散 · ' : '') + (g.fooled ? '当作道具' : reactions[g.state])}${g.faint ? ' ' + sec(g.faint) : ''}</span>
+      ${holding ? `<em>持有 ${holding}</em>` : ''}
+      ${gone || !s.asGhost ? '' : `<span>${s.round?.puzzle ? '' : fearText(g)}</span><small>${icon('pulse', 15)} <time></time></small>`}</div>`
       })
       .join('') +
       '<footer>' +
@@ -143,7 +149,32 @@ export function abilities(s) {
     surface = s.surface,
     free = !s.hidden && !s.disguised
   draw('posture', posture(s))
-  draw('objective', instruction(s, h))
+  if (!s.round) draw('objective', instruction(s, h))
+  if (s.round?.puzzle) {
+    const r = s.round
+    const msg = r.signal
+    const signsOnly = r.phase === 'offer'
+    document.getElementById('support').hidden = signsOnly
+    draw(
+      'supplement',
+      zones
+        .slice(0, 4)
+        .map(
+          (room, i) =>
+            `<span class="${msg?.knocks === i + 1 ? 'active' : ''}">${key(i + 5)} ${knocks[i + 1]} · ${room}</span>`
+        )
+        .join('')
+    )
+    const stamps = signs
+      .slice(1)
+      .map((sign, i) => skill(i + 1, sign.kind, sign.name, 0, msg?.mark === i + 1))
+      .join('')
+    const options = h
+      ? skill('空格', h.kind, h.kind === 'door' ? '开门' : '示意') + skill('F', 'back', '回本体')
+      : skill('R', 'warp', '随行') + skill('F', 'eye', '附身', 0, false, !s.chosenHost)
+    draw('hotbar', stamps + (signsOnly ? '' : options))
+    return
+  }
   const extras = document.getElementById('support')
   extras.hidden = !!h || !!s.ar
   if (!extras.hidden) draw('supplement', support(s))
@@ -153,6 +184,9 @@ export function abilities(s) {
     ? hostSkills(s, h)
     : [
         skill('空格', 'hand', s.hidden ? '跳出' : surface !== 'floor' ? '俯袭' : '出击', s.cool, s.strike),
+        s.round?.trick
+          ? skill('H', 'mischief', stolen(s) ? '藏好' : '偷取', s.round.trick.cooldown, !!stolen(s))
+          : '',
         skill(
           'R',
           special,

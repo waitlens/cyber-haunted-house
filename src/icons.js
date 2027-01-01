@@ -1,5 +1,8 @@
 // Linear symbols use a shared 24 × 24 grid. Role emblems have more room for detail.
 const emblems = {
+  ritual: `<path d="M15 9h18l-2-4H17l-2 4zm-1 27h20l-3 4H17l-3-4ZM24 5V1m-2 39-1 5m5-5 1 5M17 10C6 13 5 30 16 35m15-25c11 3 12 20 1 25M10 16h28m-28 14h28M21 10c-6 6-6 20 0 25m6-25c6 6 6 20 0 25"/><path stroke="none" fill="currentColor" d="M24 18c.5 4 6 7 0 10-6-2-1-6 0-10Z"/>`,
+  photo: `<g transform="rotate(-9 24 24)"><rect x="4" y="12" width="40" height="29" rx="3"/><path d="M15 12l3-6h12l3 6M8 9h4M4 20h10m20 0h10M4 35h12m16 0h12"/><circle cx="24" cy="26" r="11"/><circle cx="24" cy="26" r="7"/><path d="M20 26q0-4 4-4m12-6h4"/></g><path d="M35 7l1-5m3 7 4-3"/>`,
+  mischief: `<g transform="rotate(33 24 24)"><circle cx="22" cy="13" r="9"/><circle cx="22" cy="10" r="2"/><path d="M19 22v21h6v-4h6v-4h-6v-3h4v-4h-4v-6M14 11Q0 3 2 23l2 6m-4 4 4-4 4 4m-5-2-1 11m3-11 2 10"/></g><path d="M31 24l9 1-2 17-9-1 2-17Zm0 5 8 1m-6 4 3 .5m-2-2-.5 5"/>`,
   // The resident behind a curtain of hair, a handset and the apartment building.
   ghost: `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M23 3C9 3 9 15 9 23S7 38 4 44c4-2 6-7 8-12l-1 12 5-5 1 5 4-8 7-3 3 10 1-7 4 8 1-6 6 5c-4-6-4-13-4-20C39 10 34 4 23 3Zm5 6C25 15 20 27 15 29c5 9 12 8 17-2l2-5c-3-4-5-8-6-13Z"/>
     <path d="M22 8Q20 19 12 25m13-14c-1 7-5 14-10 18M24 25q3-4 7-2-2 4-7 2Z" stroke-width="1.5"/><circle cx="27.8" cy="24.3" r="1.5" fill="currentColor" stroke="none"/> `,

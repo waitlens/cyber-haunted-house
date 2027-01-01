@@ -1,9 +1,15 @@
 import * as T from 'three'
 import { ahead, clamp, between, distance, facing, diffAngle, mix, QUARTER } from '../level.js'
 import { running } from '../guests.js'
+import { faintTime, freezeTime } from '../modes/catalog.js'
 import { tresses } from './tresses.js'
 import { model, visitorModel } from './models.js'
 import { phoneDisplay, placard, canvasMap } from './displays.js'
+
+export function lying(g) {
+  const u = g.faint ? clamp((faintTime - g.faint) / 0.53, 0, 1) : (g.recovery ?? 0) / 0.58
+  return u * u * (3 - 2 * u)
+}
 
 function poseVisitor(visitor, g, t) {
   const j = visitor.joints,
@@ -12,21 +18,36 @@ function poseVisitor(visitor, g, t) {
     call = g.state === 'call' ? 1 : 0
   const run = running(g) ? 1 : 0,
     moving = g.speed > 0.1
-  const scream = g.state === 'scream' ? clamp(Math.min((g.reactionTime - g.timer) * 8, g.timer * 6), 0, 1) : 0,
+  const down = lying(g)
+  const scream =
+      g.state === 'scream'
+        ? clamp(Math.min((g.reactionTime - g.timer) * 8, g.timer * 6), 0, 1)
+        : g.faint
+          ? 1
+          : g.delight
+            ? 0.67
+            : 0,
     freeze = g.state === 'freeze' ? clamp(Math.min((g.reactionTime - g.timer) * 6, g.timer * 5), 0, 1) : 0,
     idle = g.state === 'wait'
   const wobble = (freeze + 0.35 * hide + 0.23 * (g.fear ?? 0)) * Math.sin(43 * t) * 0.018
   const bob = moving ? 0.025 + 0.023 * Math.cos(2 * pace) : 0.005 * Math.sin(t * 2)
   const ground = g.departing ? g.y : 0
-  visitor.position.set(g.x, ground + bob - hide * 0.402, g.z)
-  visitor.rotation.y = g.angle
+  const tilt = down * QUARTER
+  const fall = 0.89 * Math.sin(tilt)
+  visitor.position.set(
+    g.x + Math.sin(g.angle) * fall,
+    ground + bob - hide * 0.402 + down * 0.216,
+    g.z + Math.cos(g.angle) * fall
+  )
+  visitor.rotation.set(-tilt, g.angle, 0, 'YXZ')
   const swing = moving ? Math.sin(pace) * (0.344 + 0.286 * run) : 0
   j.spine.rotation.x = 0.035 + run * 0.25 - scream * 0.288 - freeze * 0.142 + hide * 0.44
+  j.spine.rotation.x += down * 0.36 + (g.aiding || g.pat ? 0.68 : 0)
   j.spine.rotation.y = swing * 0.114 + wobble
   j.face.rotation.set(-0.05 - scream * 0.311 - wobble, Math.sin(t * 1.58) * (idle ? 0.45 : 0.163), wobble)
   const alarm = Math.max(scream, freeze)
   const blink = clamp(1 - Math.abs((t % 3.19) - 1.36) * 12, 0, 1) * (1 - alarm)
-  j.eyes.scale.y = 1 - 0.93 * blink + 0.52 * alarm
+  j.eyes.scale.y = down > 0.87 ? 0.095 : 1 - 0.93 * blink + 0.52 * alarm
   j.brows.position.y = 0.109 + 0.009 * alarm
   j.mouth.position.y = 0.018 - 0.007 * scream
   j.mouth.scale.set(1 - 0.18 * scream, 0.73 + 1.99 * call + 0.82 * freeze + 3.51 * scream, 1)
@@ -45,6 +66,18 @@ function poseVisitor(visitor, g, t) {
       mix(phone ? -1.51 : -0.37, phone ? -1.083 : -0.876, scream) -
       run * 0.326 -
       (phone ? 0 : 1.93 * (hide + call))
+    if (g.state === 'aim' && phone) {
+      j.armL.rotation.x = -1.06
+      j.forearmL.rotation.x = -1.13
+    }
+    if (g.state === 'point' && !phone) j.armR.rotation.x = -1.4
+    if (!phone && (g.aiding || g.pat)) j.armR.rotation.x = -0.68 + 0.36 * Math.sin(t * 24)
+    if (down) {
+      j['leg' + side].rotation.x -= down * (0.37 + 0.24 * sign * Math.sin(t * 11))
+      j['knee' + side].rotation.x += 0.62 * down
+      j['arm' + side].rotation.x += down * 1.01
+      j['arm' + side].rotation.z += sign * down * (0.67 + 0.15 * Math.sin(t * 8))
+    }
   }
 }
 
@@ -228,7 +261,8 @@ export class Characters {
       this.double.rotation.set(0, p.yaw + Math.PI, p.roll, 'YXZ')
       this.double.position.set(p.x, y, p.z)
       if (crawl) this.double.translateY(-0.426)
-      poseResident(this.double, game.time, game.strike, crawl)
+      const frozen = game.round?.photo?.freeze
+      poseResident(this.double, frozen ? game.time - freezeTime + frozen : game.time, game.strike, crawl)
     } else {
       poseVisitor(
         this.double,
@@ -237,7 +271,9 @@ export class Characters {
           angle: p.yaw + Math.PI,
           stride: game.stride,
           speed: game.speed,
-          state: 'walk',
+          state: p.faint ? 'faint' : p.flinch ? 'scream' : 'walk',
+          timer: p.flinch,
+          reactionTime: 0.68,
         },
         game.time
       )
@@ -250,12 +286,27 @@ export class Characters {
     poseVisitor(guest, g, game.time + (g.id - 1) * 0.584)
     guest.applyPose()
   }
-  update(game, camera, shake, fast, inSight) {
+  update(game, camera, shake, fast, inSight, ceremony) {
     const { player: p, time: t } = game
     const { actor, shadow } = this
     shadow.visible = false
     this.rig.visible = !game.hidden && !(this.asGhost && (game.possession || game.disguised))
     this.uniforms.dissolve.value = 0
+    if (ceremony) {
+      this.rig.visible = false
+      for (const obj of this.group) obj.visible = false
+      for (const obj of this.shadows) obj.visible = false
+      const { x, z, angle, elapsed } = ceremony
+      const body = this.figure
+      body.visible = elapsed < 6.33
+      const lift = clamp((elapsed - 3.1) / 3.3, 0, 1)
+      body.position.set(x, lift * lift * 0.77, z)
+      body.rotation.set(0, angle + 0.055 * Math.sin(t), 0)
+      body.detail(fast ? 1 : 0)
+      poseResident(body, t * 0.32, 0.19)
+      this.uniforms.dissolve.value = 0.05 + 0.95 * lift
+      return
+    }
     const bob = Math.sin(game.stride) * game.speed * 0.0016 * shake
     const offset = clamp(camera.aspect / 1.71, 0.395, 1.27)
     for (const [i, g] of game.guests.entries()) {
@@ -312,7 +363,7 @@ export class Characters {
     const sway = Math.cos(game.stride * 0.5) * game.speed * 0.0018 * shake
     this.rig.position.set(
       (0.281 - (game.focus ? 0.023 : 0)) * offset + sway,
-      -0.238 + bob + 0.002 * Math.sin(t * 2.71) - game.shock * 0.033,
+      -0.238 + bob + 0.002 * Math.sin(t * 2.71) - game.shock * 0.033 - lying(p) * 0.069,
       -0.367
     )
     this.rig.rotation.set(
@@ -333,7 +384,8 @@ export class Characters {
     if (!event && !found) return
     actor.detail(fast ? 1 : 0)
     const crawl =
-      game.ghostType === 'crawler' || (game.ghostType === 'longhair' && (event?.crawl ?? found.kind === 'vent'))
+      game.ghostType === 'crawler' ||
+      (game.ghostType === 'longhair' && (event?.crawl ?? found.kind === 'vent'))
     const age = event ? event.elapsed : 1.95 - found.reveal
     const beat = Math.floor(age * 8) / 8
     const fade = clamp(1 - (event ? event.duration - age : found.reveal) / 0.54, 0, 1)
@@ -375,7 +427,8 @@ export class Characters {
     shadow.position.set(pos.x, 0.018, pos.z)
   }
   sighting(game, fast) {
-    const a = game.apparition?.visible ? game.apparition : game.hunter.roam
+    const spirit = game.round?.spirit
+    const a = spirit?.visible ? spirit : game.apparition?.visible ? game.apparition : game.hunter.roam
     const actor = this.figure
     actor.visible = !!a && !a.disguised
     if (!a) return
@@ -395,8 +448,14 @@ export class Characters {
     actor.rotation.set(0, a.angle, upside ? Math.PI : 0, 'YXZ')
     actor.detail(fast ? 2 : 1)
     const left = (a.duration ?? a.life) - a.age
-    this.uniforms.dissolve.value = 0.11 + 0.86 * clamp(1 - left / 0.46, 0, 1)
-    poseResident(actor, game.time, game.hair && !game.asGhost ? 0.84 : a.kind === 'behind' ? 0.62 : 0.14)
+    const frozen = game.round?.photo?.freeze
+    this.uniforms.dissolve.value = frozen ? 0.017 : 0.11 + 0.86 * clamp(1 - left / 0.46, 0, 1)
+    const time = frozen ? game.time - freezeTime + frozen : game.time
+    poseResident(
+      actor,
+      time,
+      game.hair && !game.asGhost ? 0.84 : a.pose === 'strike' || a.kind === 'behind' ? 0.62 : 0.14
+    )
     if (!this.asGhost) {
       this.shadow.visible = !upside
       this.shadow.position.set(a.x, 0.018, a.z)

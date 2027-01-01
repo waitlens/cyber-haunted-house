@@ -175,7 +175,7 @@ export function floorArrow() {
 }
 
 export function eyes() {
-  return canvasMap(192, 60, g => {
+  return canvasMap(192, 60, (g) => {
     for (const x of [56, 136]) {
       g.fillStyle = '#b6ad8c'
       g.beginPath()
@@ -269,13 +269,14 @@ export function receiver(parent, type, feed, grime) {
   return material
 }
 
-const two = n => String(Math.floor(n)).padStart(2, '0')
+const two = (n) => String(Math.floor(n)).padStart(2, '0')
 export function timecode(time) {
   return two(time / 3600) + ':' + two((time / 60) % 60) + ':' + two(time % 60)
 }
 
 export function phoneDisplay(phone, sceneTexture) {
-  const w = 256, h = 484
+  const w = 256,
+    h = 484
   const map = canvasMap(w, h)
   map.generateMipmaps = false
   map.minFilter = T.LinearFilter
@@ -328,13 +329,14 @@ export function phoneDisplay(phone, sceneTexture) {
     g.font = 'bold 37px monospace'
     g.fillText(timecode(game.time), 127, 78)
     g.lineWidth = 5
-    for (const x of [-1, 1]) for (const y of [-1, 1]) {
-      g.beginPath()
-      g.moveTo(128 + 23 * x, 238 + 61 * y)
-      g.lineTo(128 + 48 * x, 238 + 61 * y)
-      g.lineTo(128 + 48 * x, 238 + 36 * y)
-      g.stroke()
-    }
+    for (const x of [-1, 1])
+      for (const y of [-1, 1]) {
+        g.beginPath()
+        g.moveTo(128 + 23 * x, 238 + 61 * y)
+        g.lineTo(128 + 48 * x, 238 + 61 * y)
+        g.lineTo(128 + 48 * x, 238 + 36 * y)
+        g.stroke()
+      }
     g.fillStyle = '#db5139'
     g.font = 'bold 44px sans-serif'
     g.fillText('♥', 43, 406)
@@ -344,7 +346,20 @@ export function phoneDisplay(phone, sceneTexture) {
     g.font = 'bold 28px monospace'
     g.fillText('BPM', 193, 411)
     g.font = 'bold 28px ' + fonts
-    g.fillText(game.focus ? '聚 光 扫 描' : game.lamp ? '手 电 已 开' : '手 电 已 关', 128, 452)
+    const p = game.round?.photo
+    g.fillText(
+      p
+        ? '底 片  ' + p.count + ' / ' + p.target
+        : game.focus
+          ? game.round
+            ? '手 电 聚 光'
+            : '聚 光 扫 描'
+          : game.lamp
+            ? '手 电 已 开'
+            : '手 电 已 关',
+      128,
+      452
+    )
     map.needsUpdate = true
   }
   return { map, material, update }

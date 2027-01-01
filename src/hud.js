@@ -6,6 +6,7 @@ import { timecode } from './render/displays.js'
 import { reactions } from './guests.js'
 import { abilities, ghostPrompt, roster } from './abilities.js'
 import { drawPlan, fitPlan } from './blueprint.js'
+import { partyHTML, updatePartyHud, markers } from './party-hud.js'
 import './hud.css'
 
 function update(el, html) {
@@ -20,6 +21,7 @@ export class Hud {
     const ghost = game.asGhost
     this.hud = $('hud')
     this.hud.className = ghost ? 'as-ghost' : 'as-visitor'
+    this.hud.dataset.mode = game.gameMode
     this.hud.innerHTML = `
       <div id="slits" hidden></div><div id="effect"></div>
       <div class="record"><i></i> REC <time id="counter">00:00:00</time><span class="battery"></span></div>
@@ -38,11 +40,14 @@ export class Hud {
         <div class="abilities" id="hotbar"></div>
         <div id="support"><div id="supplement"></div><div>${key('B')} 切换右键声音</div></div>
         `
-          : `<div class="corner-hint"><div>${key('F')} 开关手电</div><div>${key('按住右键')} 聚光扫描</div></div>`
+          : game.round
+            ? ''
+            : `<div class="corner-hint"><div>${key('F')} 开关手电</div><div>${key('按住右键')} 聚光扫描</div></div>`
       }
+      ${game.round ? partyHTML(game) : ''}
       ${game.guests.length ? '<div id="roster"></div><div id="speech" hidden></div>' : ''}
       <div id="route-board" hidden>
-        <div class="board-title">${icon('map')} 槐荫公寓 · 七号楼 <i></i> 游览路线</div>
+        <div class="board-title">${icon('map')} 槐荫公寓 · 七号楼 <i></i> ${game.round ? '红圈标记目标' : '游览路线'}</div>
         <canvas id="radar"></canvas>
         <div class="board-note">三角标指示当前位置与朝向${ghost ? '　·　彩色圆点为游客，空心圈为本体' : game.withFriends ? '　·　彩色圆点为同伴' : ''}　·　松开 Tab 收起</div>
       </div>
@@ -53,7 +58,8 @@ export class Hud {
   track(camera) {
     const { eye: p, hidden } = this.game
     const g = this.game.subject
-    const height = Math.cos(camera.rotation.z) < -0.45 ? -0.06 : g.state === 'hide' ? 1.53 : 2.08
+    const height =
+      Math.cos(camera.rotation.z) < -0.45 ? -0.06 : g.faint ? 0.72 : g.state === 'hide' ? 1.53 : 2.08
     const screen = this.vec.set(g.x, height, g.z).project(camera)
     const behind = screen.z > 1 || screen.z < -1 || !Number.isFinite(screen.x)
     let x = screen.x,
@@ -68,13 +74,19 @@ export class Hud {
       (!!this.game.possession && !this.game.possession.mobile) || !!this.game.phase || !!this.game.ending
     if (node.hidden) return
     const opportunity =
-      hidden && range < 4.5 && !this.game.cool && !g.immune && this.game.lineOfSight(this.game.returnPos, g)
+      !this.game.round?.puzzle &&
+      hidden &&
+      range < 4.5 &&
+      !this.game.cool &&
+      !g.immune &&
+      this.game.lineOfSight(this.game.returnPos, g)
     const border = Math.abs(x) > 0.836 || Math.abs(y) > 0.686 || behind
     node.className = (border ? 'away ' : '') + (range < 4.1 ? 'close' : '')
     const left = clamp((x + 1) * 50, 8.1, 91.9)
     let top = clamp((1 - y) * 50, 17.2, 70.4)
     if (Math.abs(x) > 0.47 && top < 44) top = 45
     if (this.game.noticeLeft && Math.abs(x) < 0.42 && top > 20 && top < 35) top = 19.7
+    if (this.game.round && Math.abs(x) < 0.47) top = Math.max(top, 24.5)
     node.style.transform = `translate(${left}vw, ${top}vh) translate(-50%, -100%)`
     const arrow = border
       ? icon(Math.abs(x) > 0.81 ? (x < 0 ? 'back' : 'arrow') : y < 0 ? 'down' : 'up', 14)
@@ -98,7 +110,11 @@ export class Hud {
       $('slits').hidden = !hidden && !sim.disguised && !sim.possession
       $('slits').className = hidden ? hidden.kind : sim.disguised ? 'doll' : sim.possession ? 'possessed' : ''
     } else {
-      objective = sim.nearExit ? '已抵达出口' : sim.guidance ? '沿粉笔箭头找到出口' : '找到出口，按 M 显示引导'
+      objective = sim.nearExit
+        ? '已抵达出口'
+        : sim.guidance
+          ? '沿粉笔箭头找到出口'
+          : '找到出口，按 M 显示引导'
       if (sim.progress < 9 && !sim.hunter.inspections && sim.hunter.target?.rustled && !sim.ambush) {
         objective = '向异响处持续照射可阻止伏击'
       }
@@ -107,7 +123,8 @@ export class Hud {
       else if (!sim.lamp) prompt = key('F') + ' 打开手机手电'
       $('sweep').style.setProperty('--pct', sim.scanAmount * 360 + 'deg')
     }
-    if (!ghost) update($('objective'), objective)
+    if (sim.round) prompt = updatePartyHud(sim, camera, this.vec, prompt)
+    else if (!ghost) update($('objective'), objective)
     $('prompt').hidden = !prompt || !!sim.ending
     update($('prompt'), prompt)
     $('message').hidden = !sim.noticeLeft || !!sim.ending
@@ -130,14 +147,21 @@ export class Hud {
       }
       const ctx = canvas.getContext('2d')
       ctx.clearRect(0, 0, 1080, 762)
-      drawPlan(ctx, fitPlan(1080, 762, 56), sim.layout, sim.route, {
-        player: sim.eye,
-        asGhost: ghost,
-        guests: sim.guests,
-        tracked: sim.tracked,
-        sound: sim.soundSource,
-        origin: ghost && sim.possession ? sim.player : null,
-      })
+      drawPlan(
+        ctx,
+        fitPlan(1080, 762, 56),
+        sim.layout,
+        sim.round?.guidance ? { points: sim.round.guidance.path, length: 0 } : sim.route,
+        {
+          player: sim.eye,
+          asGhost: ghost,
+          guests: sim.guests,
+          tracked: sim.tracked,
+          sound: sim.soundSource,
+          markers: markers(sim),
+          origin: ghost && sim.possession ? sim.player : null,
+        }
+      )
     } else if (board.hidden) this.mapTime = -1
   }
 }

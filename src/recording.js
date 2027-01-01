@@ -3,7 +3,7 @@ import { fearText, reactions } from './guests.js'
 
 // Dev-only. Freeze only newly allocated objects, never any simulation,
 // navigation, input or Three.js object. Capturing two frames is independent.
-function freeze(value) {
+export function freeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const v of Object.values(value)) freeze(v)
     Object.freeze(value)
@@ -18,6 +18,7 @@ function guestInfo(g, speech) {
     y: g.y,
     departing: g.departing,
     name: g.name,
+    ...partyInfo(g),
     model: g.role.model,
     d: g.d,
     angle: g.angle,
@@ -41,6 +42,18 @@ function guestInfo(g, speech) {
     frozen: g.state === 'freeze',
     steady: g.steady,
     goal: g.path.length ? point(g.path.at(-1)) : null,
+  }
+}
+
+function partyInfo(g) {
+  return {
+    fainted: !!g.faint,
+    faintLeft: g.faint ?? 0,
+    recovery: g.recovery ?? 0,
+    cry: g.cry || null,
+    helped: g.helped ?? 0,
+    aiding: g.aiding ?? 0,
+    aim: g.aim ?? 0,
   }
 }
 
@@ -77,9 +90,26 @@ function subject(sim, engine) {
   let loc,
     pose,
     side = surface
-  if (sim.asGhost) {
+  const farewell = sim.round?.phase === 'ceremony' || sim.round?.puzzle?.ceremony > 0
+  if (farewell && rig) {
+    const { x, y, z } = rig.position
+    loc = { x, y, z, yaw: rig.rotation.y - Math.PI, pitch: rig.rotation.x, roll: rig.rotation.z }
+    pose = rig.visible ? 'farewell' : 'departed'
+    side = 'floor'
+  } else if (sim.asGhost) {
     loc = { ...p }
     pose = playerPose(sim)
+  } else if (sim.round) {
+    const spirit = sim.round.spirit
+    side = spirit.surface
+    pose = h ? 'possess' : spirit.pose
+    loc = {
+      ...point(spirit),
+      y: side === 'ceiling' ? 3.41 : 0,
+      yaw: spirit.angle - Math.PI,
+      pitch: 0,
+      roll: 0,
+    }
   } else if (rig?.visible) {
     const { x, y, z } = rig.position
     loc = { x, y, z, yaw: rig.rotation.y - Math.PI, pitch: rig.rotation.x, roll: rig.rotation.z }
@@ -102,12 +132,12 @@ function subject(sim, engine) {
     model: sim.ghost.model,
     appearance: decoy || sim.disguised ? 'doll' : sim.ghost.model,
     ...loc,
-    pose: decoy ? 'disguise' : pose,
+    pose: sim.round?.photo?.freeze ? 'frozen' : decoy ? 'disguise' : pose,
     surface: side,
     onWall: side === 'wall',
     onCeiling: side === 'ceiling',
     phasing: !!phase,
-    hidden: sim.asGhost ? hidden : pose === 'hidden' ? ai.target.id : null,
+    hidden: sim.asGhost ? hidden : pose === 'hidden' ? (ai.target?.id ?? null) : null,
     phase: phase && {
       from: point(phase.from),
       to: point(phase.to),
@@ -121,7 +151,14 @@ function subject(sim, engine) {
     frenzy: sim.frenzy,
     hair: sim.hair && { id: sim.hair.id, left: sim.hair.left },
     moving: sim.asGhost ? sim.moving && !h : !!ai.roam?.path?.length && !decoy,
-    visible: !!rig?.visible,
+    visible: farewell
+      ? !!rig?.visible
+      : (sim.round?.photo?.visible ??
+        sim.round?.spirit?.visible ??
+        (sim.asGhost && sim.round ? !(sim.hidden || sim.disguised || sim.phase || h) : !!rig?.visible)),
+    frozen: !!sim.round?.photo?.freeze,
+    freezeLeft: sim.round?.photo?.freeze ?? 0,
+    exposed: sim.round?.photo?.exposed ?? 0,
   }
 }
 
@@ -139,7 +176,19 @@ export function snapshot(view, sim, engine) {
           ...point(p),
           angle: p.yaw + Math.PI,
           d: progress,
-          state: sim.ending ? 'leave' : ambush ? 'startled' : sim.scan ? 'scan' : sim.moving ? 'walk' : 'wait',
+          state: sim.round
+            ? p.state
+            : sim.ending
+              ? 'leave'
+              : ambush
+                ? 'startled'
+                : sim.scan
+                  ? 'scan'
+                  : sim.moving
+                    ? 'walk'
+                    : 'wait',
+          ...partyInfo(p),
+          immune: p.immune ?? 0,
           heart: sim.heart,
           fear: sim.fear,
           speed: sim.speed,
@@ -151,9 +200,31 @@ export function snapshot(view, sim, engine) {
         },
         ...sim.guests.map((g) => guestInfo(g, sim.speech)),
       ]
-  return freeze({
+  const r = sim.round
+  const goals = r?.puzzle ? r.items.slice(0, 3) : (r?.items ?? [])
+  // Clone once at the boundary, including nested props and any future
+  // command data, before freezing. Reading must never freeze live state.
+  const data = {
     view,
-    mode,
+    mode: r?.kind ?? mode,
+    gameMode: sim.gameMode,
+    role: mode,
+    phase: r?.phase ?? (sim.ending ? 'result' : 'explore'),
+    ticks: sim.ticks ?? 0,
+    duration: r?.duration ?? null,
+    remaining: r?.remaining ?? null,
+    puzzle: r?.puzzle ?? null,
+    clue: r?.puzzle?.clue ?? null,
+    signal: r?.signal ?? null,
+    items: r?.items ?? [],
+    collected: goals.filter((item) => typeof item.holder === 'number' || item.holder === 'altar').length,
+    collectionGoal: goals.length,
+    photo: r?.photo ?? null,
+    trick: r?.trick ?? null,
+    objective: r?.guidance ?? null,
+    rescues: r?.rescues ?? 0,
+    result: r?.result ?? null,
+    highlights: sim.highlights,
     withFriends: sim.withFriends,
     time,
     frame: engine.frame,
@@ -250,7 +321,8 @@ export function snapshot(view, sim, engine) {
     ending: sim.ending,
     scan: sim.scan?.id ?? null,
     scanAmount: sim.scanAmount,
-    layout: structuredClone(sim.layout),
+    layout: sim.layout,
     route: route.points.map(point),
-  })
+  }
+  return freeze(structuredClone(data))
 }

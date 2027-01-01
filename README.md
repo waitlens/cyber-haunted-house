@@ -2,9 +2,9 @@
 
 七号楼早已清空。西廊的公告栏里还钉着一张寻人启事，四〇七室住户失踪时穿着一件白衣。拿起手机，沿地上的粉笔箭头往里走。
 
-这是第三版中文第一人称 3D 鬼屋。扮鬼时可以自由游荡、穿墙、倒挂、附身或伏击两三名结伴的游客。也可以举着手机独自或结伴找出口，或在老板模式布置鬼屋、安排角色，分别用两种身份试玩。单机游玩，全程没有计分、排名或账号。
+第四版在经典玩法旁加入三种单人 + AI 玩法。替四〇七室送出一封迟到的家书，在走廊举起相机捉鬼，或偷走供品让朋友扑个空。没有杀人或淘汰。原来的扮演鬼怪、扮演游客和老板模式仍在主菜单下方。
 
-![七号楼入口，三种身份与手写标题](docs/screenshots/menu.png)
+![七号楼入口与玩法选择](docs/party/menu.jpg)
 
 > 含近距离鬼影、突然的声音和灯光闪烁。开局前可以在右上角关闭音效，或在[体验设置](docs/screenshots/settings.png)开启「减弱闪烁」、关闭「镜头晃动」。
 
@@ -24,7 +24,65 @@ npm run build
 npm run preview
 ```
 
-生产构建输出到 `dist/`，开发与预览服务都绑定本机回环地址。JS 使用 `import.meta.env.BASE_URL` 拼接资源路径，HTML 中用 Vite 的 `%BASE_URL%`。可以用 `npm run build -- --base=/cyber-haunted-house/` 测试嵌套路径。游戏从同一站点加载所有运行资源。
+生产构建输出到 `dist/`，开发与预览服务都绑定本机回环地址。JS 使用 `import.meta.env.BASE_URL` 拼接资源路径，HTML 入口中的图标和封面预加载使用当前页面相对路径，避免开发服务器重复加前缀。可以用 `npm run build -- --base=/cyber-haunted-house/` 测试嵌套路径。游戏从同一站点加载所有运行资源。
+
+## 第四版的三种玩法
+
+点一张玩法卡，先读规则，再[选择身份](docs/party/identity.jpg)。每种玩法都有独立的[操作说明](docs/party/help.jpg)。扮鬼时还能选长发女鬼、纸扎人或爬行鬼。玩家当游客，阿宁、小路和一位 AI 鬼入场。玩家当鬼，陈远、阿宁和小路都由 AI 扮演。每局只有一个本地玩家，无需联网。新玩法固定三位游客，沿用老板图纸的陈设、动线、自定起点和 AI 鬼种。「游客结伴探索」与图纸的两人选项仍适用于经典玩法。
+
+| 玩法 | 游客 | 鬼 |
+| --- | --- | --- |
+| [怨灵超度](docs/party/ritual-visitor.jpg) | 听敲墙，看异象。靠近遗物或归灯按 **E**，供桌前用 **1–4** 供奉。 | **5–8** 选敲墙次数，**1–4** 示意物品，**R** 跟到游客身边。到供桌只发物品信号。 |
+| [捉迷藏拍鬼](docs/party/photo-visitor.jpg) | **F** 开关手电，按住**右键**聚光。对准鬼影按**左键或空格**拍照。**E** 拍醒同伴。 | **E** 藏入或离开，**Q** 移形，**空格或左键**跳出吓人。看对焦提示，现身后找遮挡。 |
+| [捣蛋](docs/party/mischief-visitor.jpg) | **E** 拾取、找回、拍醒或在东廊开门。按住 **Tab** 看失物位置。 | 近处按 **H** 偷取，换地方再按 **H** 藏好。**7** 放假脚步。**F** 附身，门上按 **R** 落锁，灯上按**空格**熄灯。 |
+
+三种玩法都用 **WASD** 移动，**Shift** 疾行，鼠标或方向键转头，**Tab** 按住看地图，**M** 开关地面引导，**Esc** 返回。游客按 **R** 呼唤同伴，**F** 开手电并可按住右键聚光。鬼按 **Z** 换跟踪目标，**C** 上墙和倒挂，**X** 穿墙，**[ / ]** 或滚轮切换可附身物，**F** 附身或回到本体。对抗局也可用经典鬼怪的 **R** 专属本领、**G / V** 鬼影、**1–4** 机关、**5–8** 声响与附身操作，详见后面的操作表。超度局把危险动作换成指引。
+
+两种对抗局都没有淘汰。胆量耗尽时，游客会在原地[仰倒、蹬腿](docs/party/mischief-visitor-faint.jpg)，喊出「我在给地板测心跳！」之类的台词。靠近到 **1.85 米**内，视线无阻时按 **E** 拍醒，优先于拾取。AI 也会跑来帮忙。无人帮忙时 **5 秒**后自己起身，醒来后 **3.2 秒**内不会再被吓倒。随身物品仍归持有人。
+
+### 怨灵超度　合作 · 不限时
+
+四〇七室的母女在搬家那晚走散了。她守着一封没寄出的家书，只能用墙响和异象告诉大家，信里还少了什么。游客先辨认房间，再确定物品。看上方亮起的圆点也能数出敲击次数。AI 同伴会循声探路、指物，还会帮忙拿红线。[扮鬼时](docs/party/ritual-ghost.jpg)，先给房间信号，再给物品信号，看到「游客已听懂」后等他们走到目的地。发错了只需重发有误的一半，迟疑没有惩罚。
+
+| 敲墙键 | 房间 | 物品键 | 异象与含义 |
+| --- | --- | --- | --- |
+| **5** 一响 | 西廊 | **1** | 立镜里的信封 → 未寄的家书 |
+| **6** 二响 | 纸人房 | **4** | [纸人牵线](docs/party/ritual-visitor-thread.jpg) → 腕上的红线 |
+| **7** 三响 | 录像室 | **2** | [雪花电视里的母女](docs/party/ritual-visitor-photo.jpg) → 旧合照 |
+| **8** 四响 | 回魂堂 | **3** | 灯亮 → 归灯与供桌 |
+
+鬼也能附身镜子、电视、娃娃或房灯，按空格发出对应暗号。附身门时可以把门开着。缺少指定陈设的图纸仍有墙响、字幕和立体遗物指引。全程不会吓晕、锁门或攻击同伴。
+
+<details>
+<summary>供桌解法与结局</summary>
+
+到回魂堂，游客靠近归灯按 **E**。看家书，依次按 **2 → 1 → 4 → 3**，把合照装进信封，封好信，系上红线，点灯。扮鬼时每次发完异象，等游客实际摆好再发下一次。顺序错了可以接着试。灯火和纸灰升起，四〇七室的住户安心离开，约 7.5 秒后全员胜利。
+
+![回魂堂放灯](docs/party/ritual-visitor-ceremony.jpg)
+
+</details>
+
+### 捉迷藏拍鬼　对抗 · 90 秒
+
+游客队累计拍中 **4 次**就赢。可疑的脚步声、柜门和地图会提示搜索方向。照住可疑位置能逼鬼现身，聚光更快。鬼在 **8.6 米**内、无遮挡且取景框提示「已对准」时按快门。拍空需要约 0.87 秒复位。拍中后鬼会定住 **2.4 秒**，同一次定身不能重复计数。AI 同伴会搜索、举机对焦、拍照和救人。AI 鬼会换房、换藏身处并短暂现身。
+
+鬼方开场有短暂保护。藏得太久或被手电照住会露馅，位置也会定期发出声响。出手、远程机关和附身惊吓都会暴露本体，通常持续 **2.35 秒**。暴露期间无法钻回柜子、移形、穿墙或伪装。被拍后先定身，解冻后有 **3.15 秒**换位置，再出手会提前结束保护。[时间到还差一张也是鬼赢](docs/party/photo-ghost-end.jpg)。
+
+### 捣蛋　对抗 · 85 秒
+
+游客共享黄铜钥匙、桂花糕、旧录像带、平安符和井边铜铃。物件被偷时计数会回退，找回后重新计入。找齐后，扮游客的玩家要亲自到东廊出口按 **E**。扮鬼时 AI 游客也必须有人走到门口才能赢。时间耗尽则鬼赢。
+
+[扮鬼时](docs/party/mischief-ghost.jpg)，离物品或携带者不足 **3.76 米**、视线无阻时可顺走一件。[手上有物品](docs/party/mischief-ghost-carry.jpg)时可以移形，换地方按 **H** 藏起来。**6 秒**没放下会自动藏好，随后冷却 **10 秒**。天花板、柜内或穿墙中的位置会投到可走的地面。藏好的东西更小、更贴近地面，地图上仍有红圈，方便大家找回。刚拿到和找回的物品有短时保护。门锁约 **3.15 秒**后松开，熄灯最多 **6 秒**。假脚步能引开一名好奇的游客，刚调查过的同伴不会马上再次上当。
+
+| [鬼方使用纸扎人](docs/party/photo-ghost-faint.jpg) | [井庭附近的失物地图](docs/party/map.jpg) |
+| --- | --- |
+| ![队友前去拍醒阿宁](docs/party/photo-ghost-faint.jpg) | ![Tab 地图标出各件物品](docs/party/map.jpg) |
+
+### 尖叫集锦
+
+结算保留当局最有代表性的 **至多三段**反应，列出时间、人物、房间和原因。点缩略图从头回放，点大画面播放或暂停，拖动下面的进度条逐帧看。超度收录游客收到暗号时的反应，拍鬼还会[从拍摄者的视角重看入镜瞬间](docs/party/photo-visitor-end.jpg)。没有发生可收录事件时会说明这卷录像很安静。
+
+![捣蛋结算与可选择的短片](docs/party/mischief-visitor-end.jpg)
 
 ## 七号楼的影像与声音
 
@@ -45,7 +103,7 @@ npm run preview
 
 无 HUD 的场景和三种鬼怪肖像来自游戏渲染器的指定机位。下方带 HUD 的画面来自浏览器里的实际操作。
 
-## 扮鬼指南
+## 经典玩法 · 扮鬼指南
 
 在主菜单选「扮演鬼怪」，点击角色，或用方向键、A / D 切换后按 Enter。所有鬼都能在六个区域游荡、穿墙、附身，也能藏起来等人经过。老板模式试玩会直接使用图纸所选的鬼怪。
 
@@ -78,9 +136,9 @@ npm run preview
 | --- | --- | --- |
 | ![发缚](docs/haunting/hair.jpg) | ![回头后看到白裙](docs/haunting/behind.jpg) | ![手电旁的短暂鬼影](docs/haunting/edge.jpg) |
 
-## 操作
+## 通用操作与经典玩法
 
-主菜单用鼠标或 ↑ / ↓、W / S 选择身份，Enter 确认。右上角可以静音和切换全屏。左下角有[操作说明](docs/screenshots/help.png)和体验设置，可改音量、亮度、鼠标灵敏度、画质、晃动、闪烁和结伴探索。浏览器暂时拒绝锁定鼠标时，点击画面重试，或拖动鼠标、使用方向键。
+主菜单用鼠标或 ↑ / ↓、W / S 选择玩法和身份，Enter 确认，Esc 退回上一层。右上角可以静音和切换全屏。左下角有[操作说明](docs/screenshots/help.png)和体验设置，可改音量、亮度、鼠标灵敏度、画质、晃动、闪烁和结伴探索。浏览器暂时拒绝锁定鼠标时，点击画面重试，或拖动鼠标、使用方向键。
 
 | 两种身份通用 | 按键 |
 | --- | --- |
@@ -90,7 +148,7 @@ npm run preview
 | 开关地面粉笔箭头 | M |
 | 结束当前局、返回主菜单 | Esc |
 
-### 扮演鬼怪
+### 扮演鬼怪（经典与对抗局）
 
 | 操作 | 按键 |
 | --- | --- |
@@ -137,7 +195,7 @@ npm run preview
 | --- | --- | --- |
 | ![关掉一间房的灯](docs/haunting/lights-out.jpg) | ![雪花电视的诅咒录像](docs/haunting/tv.jpg) | ![立镜里出现长发女鬼](docs/haunting/projector.jpg) |
 
-### 扮演游客
+### 扮演游客（经典）
 
 ![游客举着录像手机站在西廊](docs/screenshots/visitor.png)
 
@@ -199,7 +257,29 @@ npm run preview
 
 布局仍存于 `localStorage` 的 `cyber-haunted-house.layout.v1`，数据版本仍为 1。首版九种物件保留标识、朝向定义和碰撞尺寸。读取有效存档时保留原物件及路点，不会自动插入三种新陈设。损坏数据、未知物件或不可通行路线会回退到默认布局，读取本身不会覆盖原值。
 
-新增可选字段为 `ghostType`（`longhair`、`paper` 或 `crawler`）、`guestCount`（2 或 3）和 `spawns`（阿宁、小路的 `{x,z}` 起点数组，`null` 表示自动安排）。旧图纸默认长发女鬼、三人从入口出发。
+图纸可选字段为 `ghostType`（`longhair`、`paper` 或 `crawler`）、`guestCount`（2 或 3）和 `spawns`（阿宁、小路的 `{x,z}` 起点数组，`null` 表示自动安排）。旧图纸默认长发女鬼、三人从入口出发。
+
+## 状态、指令和画面
+
+[游戏入口](src/game.js)和[规则目录](src/modes/)可直接在 Node 中运行。在浏览器或未来的服务器上，给相同布局、身份、种子和相同逻辑步的指令，得到相同的玩法进度、AI 选择、计时和胜负。可在项目根目录试一段无画面的游戏。
+
+```bash
+node --input-type=module <<'NODE'
+import { createGame, update } from './src/game.js'
+import { defaultLayout } from './src/level.js'
+const state = createGame({ mode: 'ritual', role: 'ghost', seed: 407, layout: defaultLayout() })
+const commands = ['Digit5', 'Digit1'].map(code => ({ type: 'tap', code }))
+update(state, commands, 0)
+for (let i = 0; i < 150; i++) update(state, [], 1 / 30)
+console.log(state.round.puzzle.memories, state.round.items[0].holder)
+NODE
+```
+
+- `createGame` 建立一个独立的 `Session`，`update(state, commands, dt)` **就地更新并返回同一对象**。`dt` 以秒计，累积到 **1/60 秒**推进一个逻辑步。`dt = 0` 只处理指令，适合两次绘制之间的输入。负数和非有限数会抛出 `RangeError`，结束后的局内输入不再生效。按住、松开、单击分别用 `{type:'down'|'up'|'tap', code}`，`code` 用 `KeyW`、`Digit1`、`Mouse0` 等。转头用 `{type:'look', dx, dy}`，传入按灵敏度换算的弧度增量。`{type:'clear'}` 清空按键和聚光。
+- [Session](src/simulation.js) 保存位置、姿势、鬼怪、房间、行动冷却和按键状态。`round` 保存当局阶段、角色目标和结算，经典模式为 `null`。[模式分发](src/modes/index.js) 调用 `ritual.js`、`photo.js`、`mischief.js`。`party.js` 负责分工、救助和目标路径，`frights.js` 管受惊与恢复，`spirit.js` 管 AI 鬼的选位。经典玩法与新玩法复用 [A* 与路线](src/navigation.js)、移动、游客避让、附身、声音和显形。图纸验证和本机存储在 [route.js](src/route.js)。
+- [浏览器入口](src/main.js) 把键鼠变成指令，把 RAF 间隔交给规则，消费并清空 `state.outbox` 中的声音事件。规则不读取 DOM、Three.js、实际时间或浏览器存储。菜单、HUD、镜头、模型和 Web Audio 留在浏览器，渲染只读游戏状态。自动画质可以改绘制分辨率和倒影更新频率，不改变逻辑步长。
+- [集锦事件](src/modes/moments.js) 是带时间和人物编号的普通数据。渲染层的 [短片缓冲](src/render/reel.js) 另存约每秒 15 份姿势、门扇、道具和光照采样，保留事件前约 0.6 秒、后约 1.7 秒。结算才用三维场景重新取景，生成 480 × 270 缩略图和可拖动的无声片段。游玩时不会为集锦逐帧读回显存。离开结算会释放本局片段。
+- 这一版只接了本地指令。`Session` 内含寻路对象、集合和随机数生成器，不能整份当作网络消息。以后联机时还需要为指令分配玩家和步号，设计权威同步、快照传输和断线处理。
 
 ## 模型与渲染
 
@@ -261,26 +341,59 @@ npm run stills
 ```
 
 - `npm test` 检查寻路、门和碰撞、旧存档、角色行为与结局。还会读取 GLB 检查 UV、关节、爬行时的支撑姿势和配套预览，并校验光照、音频采样与录像时间码。
-- `npm run test:browser` 启动临时开发服务器，以键鼠事件测试编辑、保存、读取、两种身份的自绘路线和默认路线通关。另测原版存档和损坏存档的回退，用 Chrome 的离线音频上下文核对声像、静音、恢复与淡出。过程截图在 `/tmp/house-edit-*.png` 和 `/tmp/house-run-*.png`。
+- `npm run test:browser` 启动临时开发服务器，先用键鼠事件跑完六条新路线并拖动集锦回放，再测试编辑、保存、读取、两种身份的自绘路线和默认路线通关。另测原版存档和损坏存档的回退，用 Chrome 的离线音频上下文核对声像、静音、恢复与淡出。新玩法截图默认在 `/tmp/house-party/`，经典流程截图在 `/tmp/house-edit-*.png` 和 `/tmp/house-run-*.png`。本机用 SwiftShader 跑完整套约需 11 分钟，新玩法每 10 秒局内时间打印一次进度。
 - `node tests/navigation.mjs 1000` 额外跑 1,000 组有不同家具、起点、临时锁门与惊吓的图纸。每帧检查墙、道具、移动门板的碰撞，验证整队能离场。省略数量默认 100 组，也可用 `node tests/navigation.mjs 1 143` 单独复现种子 143。`node tests/navigation.mjs 200 0 friends` 会把玩家放在出口，检查走散的同伴能否在 50 秒内循声汇合。
+- `node tests/party-navigation.mjs 100` 额外跑 100 张自绘图纸 × 六种玩法身份。它按种子改变家具、起点和鬼种，检查每帧的游客位置与胜负。超度由脚本指路或找物，对抗局分别检查游客玩家能完成目标，以及鬼玩家不干扰时 AI 游客能完成目标。用 `node tests/party-navigation.mjs 1 54` 可以复现第 54 号布局。
 - `node tools/run-browser.mjs haunt` 可单独运行三种鬼的逐帧玩法测试，覆盖穿墙、倒挂、六类附身、声音、鬼影、选择游客、结伴探索和游客视角下的三种招式。默认截图在 `/tmp/house-haunting/`，用 `HAUNTING_SHOTS=docs/haunting node tools/run-browser.mjs haunt` 更新 [21 张实机画面](docs/haunting/)。
-- `npm run screenshots` 重新构建并在本机预览生产包，检查本地请求、全部模型、鼠标锁定、设置、帮助、Esc、控制台、画面亮度以及调试入口是否已移除。输出 [13 张 1440 × 900 截图](docs/screenshots/)。
+- `npm run screenshots` 重新构建并在本机预览生产包，检查本地请求、全部模型、鼠标锁定、设置、帮助、Esc、控制台、画面亮度以及调试入口是否已移除。输出 20 张 1440 × 900 截图，含六种新身份。生产版还会仅靠界面提示和键鼠跑完鬼方超度，打开结算集锦。
 - `npm run stills` 在开发环境用指定机位重拍 [10 张场景与角色细节](docs/stills/)。`node tools/run-browser.mjs menu` 检查多种窗口比例，`node tools/run-browser.mjs bench` 测量固定场景的绘制耗时。
-- `node tools/run-browser.mjs motion` 用 1280 × 720 窗口、自动画质、默认图纸和种子 407，分别测试扮鬼往返、连续用技能、结伴当游客。三组都保留 HUD 和三位游客，按浏览器实际帧间隔报告平均帧率、中位帧率和第 90 百分位帧耗时。对照性能时建议单独运行。
+- `node tools/run-browser.mjs motion` 用 1280 × 720 窗口、自动画质、默认图纸和种子 407，分别测试扮鬼往返、连续用技能、结伴当游客。三组都保留 HUD 和三位游客，按浏览器实际帧间隔报告平均帧率、中位帧率和第 90 百分位帧耗时。加 `--party` 切到三种新玩法的六个身份，使用真实帧间隔、移动和技能。对照性能时建议单独运行。
 - 浏览器测试使用隔离的临时配置，不影响日常存档。默认 Chrome 路径为 `/usr/bin/google-chrome`，可用 `CHROME` 指向其他本机安装。无头 Chrome 已启用 `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`。
 
-嵌套路径可以完全在本机验证。先在子路径运行完整开发版浏览器测试，再检查同路径的生产包。下例把生产包截图放入临时目录，最后恢复默认的根路径构建。
+嵌套路径可以完全在本机验证。下例先核对子路径开发版及生产包，再恢复并检查根路径构建。生产包截图放入临时目录，两轮生产包检查都拒绝加载站点目录外的资源，也会检查控制台、图标和封面预加载路径。
 
 ```bash
 TEST_BASE=/cyber-haunted-house/ npm run test:browser
 npm run build -- --base=/cyber-haunted-house/
 TEST_BASE=/cyber-haunted-house/ SCREENSHOTS=/tmp/house-subpath node tests/release.mjs
 npm run build
+SCREENSHOTS=/tmp/house-root node tests/release.mjs
 ```
+
+### 用普通键鼠跑完六条路线
+
+```bash
+# 启动临时本机开发服务器并跑三种玩法的两种身份
+npm run test:party
+
+# 只录指定身份，结果图放到指定的本机目录
+PARTY_ONLY=ritual-visitor,photo-ghost PARTY_SHOTS=/tmp/house-demo npm run test:party
+
+# 不缩短对抗局的鬼方时间，使用主动换位、偷藏和干扰策略
+PARTY_ONLY=photo-ghost,mischief-ghost npm run test:party -- --full
+
+# 已有开发服务器时直接复用
+GAME_URL=http://127.0.0.1:5173/ node tests/party.mjs
+```
+
+[tests/party.mjs](tests/party.mjs) 用 Playwright 依次点 `#mode-ritual`、`#mode-photo` 或 `#mode-mischief`，再点 `#join-visitor` 或 `#join-ghost`。鬼方还点 `#ghost-longhair`、`#ghost-paper` 或 `#ghost-crawler`。等待 `__house.view === 'playing'` 和鼠标锁定后，每次放行一个游戏 RAF。测试可以连续放行多帧，**每帧仍精确推进两个 1/60 秒逻辑步**。脚本只读快照，按键、点击、鼠标移动都走游戏的正常输入处理。它还会核对结算文字、缩略图尺寸、拖动后的画面变化与重新开局。输出默认放在 `/tmp/house-party/`。加 `--preview` 可只检查开局。`PARTY_ONLY` 以逗号分隔，使用下表的完整名称。
+
+| 脚本名称 | 走到结算的方法 |
+| --- | --- |
+| `ritual-visitor` | 等两条暗号被确认，沿 `objective.path` 转向、走近按 E。到供桌按 `signal.mark` 提示逐件供奉。 |
+| `ritual-ghost` | 先故意敲错房间，再按 `clue.keys` 纠正。每一步等 AI 走到物品，供奉时等 `puzzle.offerings` 增长。 |
+| `photo-visitor` | 沿可疑声响找藏身点，转向现身的鬼，`photo.inFrame` 且快门就绪时点击左键。定身结束后再找。 |
+| `photo-ghost` | 纸扎人按 E 藏入柜子，约 2.7 秒后空格跳出，等倒计时。`--full` 会看对焦和暴露程度，用 E 和 Q 反复换位。 |
+| `mischief-visitor` | 沿目标路径取物，丢了就折返。达到收集数后走到东廊出口按 E。 |
+| `mischief-ghost` | 爬行鬼按 H 拿走钥匙，换位置再按 H 藏起，按 7 放假脚步，空格吓人。`--full` 会追踪物品，反复移形偷藏并用鬼影干扰。 |
+
+[tests/party-input.mjs](tests/party-input.mjs) 的 `playParty` 和 `ghostPlay` 给出逐帧决策示例。默认仅把拍鬼、捣蛋的**鬼方**测试缩短到 10 秒。开发版可用 `?seed=407&step=30&duration=10` 自定秒数，`duration` 对两个身份都有效，取值须 ≥ 5 且小于该玩法默认时长。超度无时限。生产构建忽略这三个参数。等待 `__house.view === 'finished'` 再读取结果，返回主菜单后快照清空。
+
+在默认图纸、种子 407 下，`--full` 的一轮实测中，纸扎人撑到 90 秒时[只被拍到一次](docs/party/photo-ghost-end.jpg)。爬行鬼在 85 秒内偷藏 5 次，放出 8 次假脚步。游客一度集齐五件，随后又丢了两件，[结算仍有三件在手](docs/party/mischief-ghost-end.jpg)。这些结果由键鼠输入产生，切换图纸、鬼种或出手时间后会变化。
 
 ### 开发模式逐帧录制
 
-开发服务器地址后加 `?seed=407&step=30` 即可固定剧情随机种子和步长。两个参数可以单独使用。`step=30` 让游玩阶段的每次 `requestAnimationFrame` 推进 1/30 秒，物理仍分成小步，初次载入时会先画一张时间为 0 的首帧。它不限制刷新率，也不自动保存视频。软件渲染时实际耗时可能更长。录制器应按每帧输入驱动 RAF，以 `view === 'playing'` 为开始条件，按 `frame` 去重。相同种子、布局、身份和逐帧输入可复现游戏逻辑，菜单灰尘、真实音频时钟和设备画质不在复现范围内。
+开发服务器地址后加 `?seed=407&step=30` 即可固定剧情随机种子和步长。种子和步长可以分别设置。`step=30` 让游玩阶段的每次 `requestAnimationFrame` 推进 1/30 秒，物理仍分成小步，初次载入时会先画一张时间为 0 的首帧。它不限制刷新率，也不自动保存视频。软件渲染时实际耗时可能更长。若只要六条通关路线的关键帧，运行 `npm run test:party` 即可。录制器应按每帧输入驱动 RAF，以 `view === 'playing'` 为开始条件，按 `frame` 去重。相同种子、布局、身份和逐帧输入可复现游戏逻辑，菜单灰尘、真实音频时钟和设备画质不在复现范围内。
 
 开发模式可读 `window.__house`，每次访问都返回独立、递归冻结的普通数据。没有 setter、输入方法、Session 或 Three.js 引用。生产构建移除入口。尚无游戏实例时只返回 `{view}`。坐标单位为米，+Z 向图纸下方，角度为弧度，计时用秒，`camera.fov` 用度。
 
@@ -288,7 +401,7 @@ npm run build
 | --- | --- |
 | 视图、局内时间、模式、路线 | `view`、`frame`、`time`、`seed`、`mode`、`withFriends`、`progress`、`length`、`layout`、`route` |
 | 本体和最终取景 | `player`、`camera` 都含 `x/y/z`、`yaw/pitch/roll`，后者另有 `fov/aspect`。穿墙时镜头会遮住楼外空白，附身时镜头跟随物件 |
-| 鬼的身份、姿势和动作 | `ghostType`、`ghost`。后者包含 `type/model/appearance`、位置朝向、`pose`、`surface`、`onWall/onCeiling/wallHeight`、`phasing`、`phase`（起终点、是否穿障碍、经过时间和持续时间）、`hidden/disguised/strike/hair/frenzy/moving/visible`。`visible` 表示三维鬼怪模型已启用，是否处于画面内还取决于机位和遮挡。游客模式里，AI 鬼暂时不在场时 `pose` 为 `absent`，坐标为 `null`。纸人伪装时 `appearance` 为 `doll`，`hair.id` 为 0 时表示湿发正袭向玩家 |
+| 鬼的身份、姿势和动作 | `ghostType`、`ghost`。后者包含 `type/model/appearance`、位置朝向、`pose`、`surface`、`onWall/onCeiling/wallHeight`、`phasing`、`phase`（起终点、是否穿障碍、经过时间和持续时间）、`hidden/disguised/strike/hair/frenzy/moving/visible`。`visible` 在新玩法中表示鬼已现身，在经典玩法中表示三维鬼怪模型已启用，是否处于画面内还取决于机位和遮挡。经典游客模式里，AI 鬼暂时不在场时 `pose` 为 `absent`，坐标为 `null`。纸人伪装时 `appearance` 为 `doll`，`hair.id` 为 0 时表示湿发正袭向玩家 |
 | 跟踪 | `trackedId` 为 Z 选中的游客编号，自动时为 `null`。`subjectId` 是当前追踪的人，`visitors[].departing` 表示正在离场上楼 |
 | 附身、观察和藏身 | `possession`（对象标识、类型、位置、房间、动作、镜头 `view`、`mobile`、`firstPerson`、`age`、`pulse` 等）、`target`、`targets`、`hidden`、`canHide` |
 | 每位游客 | `visitors[]`、兼容字段 `visitor`（第一人）。含姓名、位置、朝向、路线距离 `d`、动作 `state`、恐惧 `fear`、状态 `mood`、心率 `heart`。AI 同伴另有 `reaction`、`hiding`、`separated`、`calling`、`investigating`、`retreating`、`frozen`、`fooled`、`goal`、`immune` 等。游客模式第一项是玩家（`id: 0`），开启结伴探索时，后面依次为同伴 |
@@ -303,10 +416,27 @@ npm run build
 | 身后影现身 | 长发女鬼进入游玩后保持不动，累计推进 148 帧后按 G。观察 `apparition.visible` 从假变真，`apparition.guest` 对应被选中的游客编号 |
 | 游客被湿发缠上 | 独自进入西廊，保持初始朝向。约 4 秒时检查 `ghost.hair?.id === 0`，第 139 个步长可以看到两侧的发丝 |
 
+### 第四版的只读字段
+
+共用字段保留。`mode` 对三个新玩法取 `ritual`、`photo`、`mischief`，经典玩法保留旧的 `ghost` 或 `visitor`。若要分开判断，固定读 `gameMode`（含 `classic`）和 `role`（`ghost` / `visitor`）。不适用的模式数据为 `null` 或空数组。
+
+| 字段 | 含义 |
+| --- | --- |
+| `view`、`phase`、`ticks`、`duration`、`remaining` | 超度从 `seek` 经 `offer`、`ceremony` 到 `result`。拍鬼有 `hide`、`search`、`exposed`、`frozen`，捣蛋有 `collect`、`escape`，都以 `result` 结束。`ticks` 是 60 Hz 步数。超度的时长和剩余时间为 `null`。`view` 在结束淡出后转为 `finished` |
+| `puzzle`、`clue`、`signal` | `step/total` 是三件遗物加归灯共四站，`accepted/waiting/mistakes` 表示已听懂、等纠正和错误次数。另有 `offerings/memories/ceremony`。`clue` 给出 `room/itemId/name/knocks/mark/keys`，`signal` 记录实际发送的 `knocks/heard/room/mark/symbol/meaning/itemId/sentAt/source`，`heard` 是已经响过的次数 |
+| `objective`、`items[]`、`collected`、`collectionGoal` | `objective` 含目标坐标、`id/name/path/distance`。`path` 从最近一次规划的位置起步，`clear` 表示目标与观察点之间没有阻挡拾取的家具或门板。物品含 `id/name/x/z/room/hidden/protectedUntil/holder`。持有者 `null` 表示在地面，数字是游客编号（玩家为 0），`ghost` 表示偷走，`altar` 表示已供奉。收集目标不含归灯 |
+| `photo`、`ghost` | `photo.count/target/shots` 记录张数、目标和每次摄影者、时间与坐标。`visible/inFrame/scan/aim/heat/focused` 描述暴露、入框、照射和 AI 对焦。`freeze/shield/exposed/shutter/flash` 是剩余秒数。`ghost.frozen/freezeLeft/exposed` 便于按鬼的状态取帧 |
+| `trick` | `carry/cooldown` 为持物、冷却剩余秒数。`steals/stashes/locks/outages/lures` 是偷取、藏匿、锁门、停电和假脚步次数。`action/lastStash` 记录最近的动作和藏点 |
+| `visitors[]`、`visitor`、`rescues` | 每人增加 `fainted/faintLeft/recovery/cry/immune/helped/aiding/aim`，可读吓晕、起身、惊叫、保护、救人和对焦状态。`rescues` 是全队拍醒次数 |
+| `result`、`highlights[]` | 胜负决定后 `result` 含 `winner`（`all/ghost/visitor`）、`won`（玩家是否获胜）、`reason` 和 `time`。集锦事件含 `id/time/visitorId/name/room/position/kind/reason/line/weight`。只读接口不包含网格、像素或控制函数 |
+
 ## 已知限制
 
+- 新玩法仅支持本机玩家和 AI。AI 使用房间、线索和当前目标做决定，不能理解自由文字或语音。初次寻找遗物与供桌顺序固定，重复游玩时可换身份、图纸或鬼种。
+- 集锦是本局姿势采样的无声三维回放，使用另选的机位。开局瞬间和结束前的片段可能较短。遮挡、手电、发丝、镜中图像与原第一人称画面可能不同。没有整局视频、声音回放或跨局保存。
+- 极端自绘布局中，AI 可能在门边短暂停步。任务物品会寻找可达空位，缺少对应的镜子或电视时，仍可读顶部信号、地图与物品标记。新玩法临时物品不写入老板存档。
 - 面向桌面键鼠，需要 WebGL 2。菜单和图纸可适应窄窗口，游戏未提供完整触屏或手柄操作。
-- 软件渲染在过门、近距离伏击、频繁切换视角时可能掉帧。「自动调节」会在慢设备上降低移动中的分辨率、暂停地面倒影，静止后提高清晰度。也可以手动选「性能优先」。
+- 软件渲染在过门、近距离伏击、频繁切换视角时可能掉帧。「自动调节」会在慢设备上降低移动中的分辨率、暂停地面倒影，静止后提高清晰度。也可以手动选「性能优先」。本机 SwiftShader 在 1280 × 720、自动画质下用 `node tools/run-browser.mjs motion --party` 测得六组中位帧率约 30 FPS。捣蛋鬼方这组波动较大，平均 21.2 FPS，第 90 百分位帧耗时 83.3 毫秒。实测用真实帧间隔，设备、窗口和镜头内容都会影响结果。
 - 立镜展示带少量视差的 407 室鬼影，无法像真实平面镜一样反射任意布局。立镜和电视共享一组鬼影画面。监控拍到的是当前三维场景，为控制开销会降低刷新频率。人物采用关节动画，在贴得很近或物件密集的自定义布局里，衣摆、头发和家具可能短暂穿插。
 - 图纸固定墙体、门和出入口，每份布局最多 72 件物件、48 个中间路点。路线折返、交叉时粉笔箭头可能重叠，可按住 Tab 对照全图。
 - 每个浏览器源保留一份布局。换主机名、端口或浏览器配置后，存档彼此独立。禁用浏览器存储会影响保存，清除站点数据会删除存档。
